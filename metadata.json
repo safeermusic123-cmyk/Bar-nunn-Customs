@@ -1,0 +1,6 @@
+{
+  "name": "WrapZone — Premium Car Wraps, PPF & Custom Coatings",
+  "description": "Transform your ride with premium vinyl wraps, paint protection film (PPF), custom graphics, powder coating, and ceramic coating.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

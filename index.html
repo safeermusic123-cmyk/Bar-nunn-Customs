@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <script>
+      (function () {
+        try {
+          var currentFetch = window.fetch ? window.fetch.bind(window) : undefined;
+          Object.defineProperty(window, 'fetch', {
+            configurable: true,
+            enumerable: true,
+            get: function () {
+              return currentFetch;
+            },
+            set: function (fn) {
+              if (typeof fn === 'function') {
+                currentFetch = fn;
+              }
+            },
+          });
+        } catch (e) {}
+      })();
+    </script>
+    <title>Bar Nunn Customs — Premium Car Wraps, PPF & Custom Coatings</title>
+    <meta name="description" content="Transform your ride with premium vinyl wraps, paint protection film (PPF), custom graphics, powder coating, and ceramic coating." />
+    <meta property="og:title" content="Bar Nunn Customs — Premium Car Wraps, PPF & Custom Coatings" />
+    <meta property="og:description" content="Transform your ride with premium vinyl wraps, paint protection film (PPF), custom graphics, powder coating, and ceramic coating." />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Antonio:wght@700&family=Bebas+Neue&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  </head>
+  <body class="bg-white text-[#111111] antialiased selection:bg-[#84D600] selection:text-[#111111]">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
