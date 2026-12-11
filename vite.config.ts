@@ -9,6 +9,21 @@ export default defineConfig(() => {
     plugins: [
       react(),
       tailwindcss(),
+      {
+        name: 'cache-static-media-assets',
+        configureServer(server) {
+          server.middlewares.use((req, res, next) => {
+            const url = req.url || '';
+            if (
+              url.startsWith('/src/assets/images/') ||
+              url.startsWith('/assets/aistudio/')
+            ) {
+              res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+            }
+            next();
+          });
+        },
+      },
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." (e.g. generate_image output) still resolve
       // in production builds. Do not remove.

@@ -23,12 +23,13 @@ export function useSmoothScroll({ paused = false }: SmoothScrollOptions = {}) {
 
     const lenis = new Lenis({
       duration: 1.75,
-      easing: (t: number) => Math.min(1, 1.001 - Math.pow(2, -9 * t)),
+      easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
+      lerp: 0.055,
       orientation: 'vertical',
       gestureOrientation: 'vertical',
       smoothWheel: true,
-      wheelMultiplier: 0.78,
-      touchMultiplier: 1.1,
+      wheelMultiplier: 0.72,
+      touchMultiplier: 1.15,
     });
 
     lenisRef.current = lenis;
@@ -71,7 +72,7 @@ export function useSmoothScroll({ paused = false }: SmoothScrollOptions = {}) {
         lenis.scrollTo(target, {
           immediate,
           offset,
-          duration: immediate ? 0 : 1.45,
+          duration: immediate ? 0 : 1.65,
         });
         return;
       }

@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useRef, useCallback } from 'react';
+import React, { useState, useRef, useCallback, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   ArrowRight,
@@ -30,6 +30,20 @@ import {
   CursorTiltCard,
   AUTO_EASE,
 } from './motion/Typography';
+import { HeroMouseStage } from './motion/useHomeMouseParallax';
+import {
+  cachedSrc,
+  cachedVideoSrc,
+  preloadSiteVideos,
+  usePreloadSiteImages,
+} from './motion/assetCache';
+
+const HERO_VIDEO_BY_PAGE: Record<PageId, string> = {
+  home: '/assets/aistudio/Unveiling_wrapped_luxury_car_ab21a9fc_1080p__1__9964036f.mp4',
+  services: '/assets/aistudio/Car_accelerating_at_high_speed_53b55d71_1080p_9d6849fe.mp4',
+  gallery: '/assets/aistudio/Technicians_installing_car_prote__ed0b6f79_1080p_1321d821.mp4',
+  contact: '/assets/aistudio/Painter_spraying_red_car_b67e26ee_1080p_3280571f.mp4',
+};
 
 interface ServiceItem {
   id: string;
@@ -217,6 +231,7 @@ export default function App() {
     mobileMenuOpen;
 
   const { scrollTo } = useSmoothScroll({ paused: isOverlayOpen });
+  usePreloadSiteImages();
 
   // Contact Page Message Form State
   const [contactForm, setContactForm] = useState({
@@ -251,6 +266,47 @@ export default function App() {
       scrollTo(0, { immediate: true });
     }
   }, [scrollTo]);
+
+  // Video-first hero synchronization: let the hero video decode & appear first,
+  // then animate the hero headline, copy, and CTA cleanly over the live footage.
+  const [heroVideoReady, setHeroVideoReady] = useState(false);
+  const [heroTextReady, setHeroTextReady] = useState(false);
+  const heroVideoRef = useRef<HTMLVideoElement | null>(null);
+
+  const markHeroVideoReady = useCallback(() => {
+    setHeroVideoReady(true);
+  }, []);
+
+  useEffect(() => {
+    setHeroVideoReady(false);
+    setHeroTextReady(false);
+
+    const checkRaf = window.requestAnimationFrame(() => {
+      const vid = heroVideoRef.current;
+      if (vid && vid.readyState >= 2) {
+        setHeroVideoReady(true);
+      }
+    });
+
+    // Safety fallback so hero text still reveals if a slow network delays video buffering
+    const fallbackTimer = window.setTimeout(() => {
+      setHeroVideoReady(true);
+    }, 1800);
+
+    return () => {
+      window.cancelAnimationFrame(checkRaf);
+      window.clearTimeout(fallbackTimer);
+    };
+  }, [currentPage]);
+
+  useEffect(() => {
+    if (!heroVideoReady) return;
+    preloadSiteVideos(HERO_VIDEO_BY_PAGE[currentPage]);
+    const textTimer = window.setTimeout(() => {
+      setHeroTextReady(true);
+    }, 260);
+    return () => window.clearTimeout(textTimer);
+  }, [heroVideoReady, currentPage]);
 
   const handleNavigate = (label: string, sectionHref?: string) => {
     setActiveNav(label);
@@ -336,53 +392,68 @@ export default function App() {
           {/* ---------------------------------------------------------------
               SERVICES PAGE HERO SECTION (Same Height as Home Page Hero, Full-Screen 100% Opacity Video)
              --------------------------------------------------------------- */}
-          <section className="relative w-full overflow-hidden bg-white min-h-[600px] sm:min-h-[660px] lg:min-h-[clamp(640px,46vw,860px)] flex flex-col justify-between">
-            {/* Full-Bleed 1080p Video at 100% Opacity */}
+          <HeroMouseStage className="relative w-full overflow-hidden bg-white min-h-[78svh] sm:min-h-[660px] lg:min-h-[clamp(640px,46vw,860px)] flex flex-col justify-between">
+            {/* Full-Bleed 1080p Video at 100% Opacity with Mouse Camera Drift */}
             <div className="absolute inset-0 w-full h-full pointer-events-none z-0 select-none overflow-hidden">
-              <video
-                data-gsap="hero-video"
-                src="/assets/aistudio/Car_accelerating_at_high_speed_53b55d71_1080p_9d6849fe.mp4"
-                autoPlay
-                loop
-                muted
-                playsInline
-                className="w-full h-full object-cover object-center opacity-100 block"
+              <div
+                data-mouse-depth="-38"
+                data-mouse-depth-y="-26"
+                data-mouse-scale="1.10"
+                data-mouse-tilt="1.6"
+                className="w-full h-full"
+              >
+                <video
+                  ref={heroVideoRef}
+                  data-gsap="hero-video"
+                  src={cachedVideoSrc(HERO_VIDEO_BY_PAGE.services)}
+                  autoPlay
+                  loop
+                  muted
+                  playsInline
+                  preload="auto"
+                  onLoadedData={markHeroVideoReady}
+                  onCanPlay={markHeroVideoReady}
+                  onPlaying={markHeroVideoReady}
+                  className={`w-full h-full object-cover object-center transition-opacity duration-300 block ${
+                    heroVideoReady ? 'opacity-100' : 'opacity-0'
+                  }`}
+                />
+              </div>
+              {/* Soft left directional light scrim so dark hero typography stays razor-sharp against the moving car */}
+              <div
+                aria-hidden="true"
+                className="absolute inset-0 bg-gradient-to-r from-white/82 via-white/48 to-transparent lg:from-white/55 lg:via-white/20 lg:to-transparent pointer-events-none"
               />
             </div>
 
-            {/* Right-Edge Vertical Spec Label */}
-            <div
-              className="hidden lg:flex flex-col gap-1.5 absolute top-[23%] right-[2.2vw] z-10 pointer-events-none text-[10px] font-bold tracking-[0.18em] text-[#141412]/80 uppercase"
-              aria-hidden="true"
-            >
-              <span>WRAP</span>
-              <span>// PPF</span>
-              <span>// COATING</span>
-            </div>
-
             {/* Spacer matching global CinematicNavbar height */}
-            <div className="h-[82px] shrink-0" aria-hidden="true" />
+            <div className="h-[74px] sm:h-[82px] shrink-0" aria-hidden="true" />
 
             {/* Services Hero Left Content Column */}
             <div
               data-gsap="hero-content"
-              className="relative z-10 w-full px-6 sm:px-10 lg:px-[5vw] pt-8 sm:pt-10 lg:pt-12 pb-8 lg:pb-12 my-auto"
+              className="relative z-10 w-full px-5 sm:px-10 lg:px-[5vw] pt-6 sm:pt-10 lg:pt-12 pb-10 lg:pb-12 my-auto"
             >
-              <div className="lg:w-[42%] xl:w-[40%]">
+              <div
+                data-mouse-depth="22"
+                data-mouse-depth-y="14"
+                data-mouse-tilt="-1.4"
+                className="lg:w-[44%] xl:w-[40%]"
+              >
                 {/* Eyebrow: Lime Square + OUR SERVICES */}
                 <motion.div
                   initial={{ x: -16, opacity: 0 }}
-                  animate={{ x: 0, opacity: 1 }}
-                  transition={{ duration: 0.52, delay: 0.16, ease: AUTO_EASE }}
+                  animate={heroTextReady ? { x: 0, opacity: 1 } : { x: -16, opacity: 0 }}
+                  transition={{ duration: 0.52, delay: heroTextReady ? 0.08 : 0, ease: AUTO_EASE }}
                   className="flex items-center gap-2.5 mb-2.5"
                 >
                   <motion.span
                     initial={{ scale: 0 }}
-                    animate={{ scale: 1 }}
-                    transition={{ duration: 0.4, delay: 0.12, ease: AUTO_EASE }}
+                    animate={heroTextReady ? { scale: 1 } : { scale: 0 }}
+                    transition={{ duration: 0.4, delay: heroTextReady ? 0.04 : 0, ease: AUTO_EASE }}
                     className="w-2.5 h-2.5 bg-[#9AD519] inline-block shrink-0"
                   />
-                  <span className="text-[12px] sm:text-[13px] font-bold tracking-[0.22em] text-[#141412] uppercase">
+                  <span className="text-[11.5px] sm:text-[13px] font-bold tracking-[0.2em] sm:tracking-[0.22em] text-[#141412] uppercase">
                     OUR SERVICES
                   </span>
                 </motion.div>
@@ -390,25 +461,27 @@ export default function App() {
                 {/* Display Headline: SERVICES — Character-level masked reveal */}
                 <CharHeroReveal
                   lines={[{ text: 'SERVICES' }]}
-                  delay={0.22}
+                  ready={heroTextReady}
+                  delay={0.14}
                   stagger={0.036}
-                  className="font-display text-[76px] sm:text-[102px] lg:text-[118px] xl:text-[132px] leading-[0.85] tracking-[-0.015em] text-[#141412] uppercase"
+                  className="font-display text-[56px] sm:text-[96px] lg:text-[118px] xl:text-[132px] leading-[0.86] tracking-[-0.015em] text-[#141412] uppercase"
                 />
 
                 {/* Tracked Subheadline — Word-by-word masked reveal */}
                 <WordStaggerReveal
                   text="PREMIUM CAR WRAPS, PPF AND CUSTOM COATINGS."
-                  delay={0.42}
+                  ready={heroTextReady}
+                  delay={0.34}
                   stagger={0.035}
-                  className="mt-3.5 text-[12px] sm:text-[13px] font-bold tracking-[0.22em] leading-[1.6] text-[#141412] uppercase max-w-[380px]"
+                  className="mt-3 sm:mt-3.5 text-[11.5px] sm:text-[13px] font-bold tracking-[0.16em] sm:tracking-[0.22em] leading-[1.6] text-[#141412] uppercase max-w-[380px]"
                 />
 
                 {/* Body Copy */}
                 <motion.p
                   initial={{ y: 18, opacity: 0 }}
-                  animate={{ y: 0, opacity: 1 }}
-                  transition={{ duration: 0.65, delay: 0.56, ease: AUTO_EASE }}
-                  className="mt-3.5 text-[13.5px] sm:text-[14.5px] leading-[1.6] text-[#3A3734] max-w-[340px]"
+                  animate={heroTextReady ? { y: 0, opacity: 1 } : { y: 18, opacity: 0 }}
+                  transition={{ duration: 0.65, delay: heroTextReady ? 0.48 : 0, ease: AUTO_EASE }}
+                  className="mt-3 text-[13.5px] sm:text-[14.5px] leading-[1.6] text-[#3A3734] max-w-[340px]"
                 >
                   From full wraps to ceramic coating, we&apos;ve got you covered with top quality work and unmatched attention to detail.
                 </motion.p>
@@ -417,14 +490,16 @@ export default function App() {
                 <motion.button
                   type="button"
                   initial={{ y: 16, opacity: 0 }}
-                  animate={{ y: 0, opacity: 1 }}
-                  transition={{ duration: 0.55, delay: 0.68, ease: AUTO_EASE }}
+                  animate={heroTextReady ? { y: 0, opacity: 1 } : { y: 16, opacity: 0 }}
+                  transition={{ duration: 0.55, delay: heroTextReady ? 0.6 : 0, ease: AUTO_EASE }}
                   whileHover={{ x: 3 }}
                   whileTap={{ scale: 0.96 }}
-                  onClick={() => scrollTo('#services-columns-strip')}
-                  className="mt-7 inline-flex items-center gap-3.5 group cursor-pointer whitespace-nowrap shrink-0"
+                  onClick={() =>
+                    scrollTo(window.innerWidth >= 1024 ? '#services-columns-strip' : '#service-01-wraps')
+                  }
+                  className="mt-6 sm:mt-7 inline-flex items-center gap-3.5 group cursor-pointer whitespace-nowrap shrink-0"
                 >
-                  <span className="w-9 h-9 rounded-full border border-[#141412]/60 group-hover:border-[#141412] group-hover:bg-[#141412] group-hover:text-white flex items-center justify-center transition-colors">
+                  <span className="w-10 h-10 sm:w-9 sm:h-9 rounded-full border border-[#141412]/60 group-hover:border-[#141412] group-hover:bg-[#141412] group-hover:text-white flex items-center justify-center transition-colors">
                     <ArrowDown className="w-4 h-4 stroke-[1.8] transition-transform duration-200 group-hover:translate-y-0.5" />
                   </span>
                   <span className="text-[11px] font-bold tracking-[0.16em] text-[#141412] uppercase">
@@ -433,22 +508,22 @@ export default function App() {
                 </motion.button>
               </div>
             </div>
-          </section>
+          </HeroMouseStage>
 
           {/* ---------------------------------------------------------------
-              5-COLUMN SERVICES STRIP SECTION (01 to 05 with Seamless 4K Visuals, No Click Popup)
+              5-COLUMN SERVICES STRIP SECTION (01 to 05 with Seamless 4K Visuals)
              --------------------------------------------------------------- */}
           <section
             id="services-columns-strip"
-            className="relative w-full border-t border-b border-[#141412]/12 bg-white"
+            className="hidden lg:block relative w-full border-t border-b border-[#141412]/12 bg-white"
           >
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5">
+            <div className="grid grid-cols-5">
               {/* Column 01: FULL & VINYL WRAPS */}
               <div
                 data-gsap="service-strip-col"
                 className="group relative flex flex-col justify-between bg-white border-b sm:border-r border-[#141412]/12 pt-6 overflow-hidden"
               >
-                <div className="px-6 xl:px-7">
+                <div className="px-5 sm:px-6 xl:px-7">
                   <div data-gsap="strip-num" className="flex items-start gap-1">
                     <span className="font-display text-[22px] leading-none text-[#141412]">
                       01
@@ -460,17 +535,19 @@ export default function App() {
                     <br />
                     VINYL WRAPS
                   </h3>
-                  <p className="mt-2 text-[12.5px] leading-[1.45] text-[#3A3734] max-w-[190px]">
+                  <p className="mt-2 text-[12.5px] leading-[1.45] text-[#3A3734] max-w-[260px] lg:max-w-[190px]">
                     Transform your ride with premium wraps.
                   </p>
                 </div>
                 <div
                   data-gsap="strip-img-wrap"
-                  className="mt-2 w-full h-[280px] sm:h-[300px] lg:h-[310px] xl:h-[360px] flex items-end overflow-hidden"
+                  className="mt-3 w-full h-[230px] sm:h-[280px] lg:h-[310px] xl:h-[360px] flex items-end overflow-hidden"
                 >
                   <img
-                    src="/src/assets/images/services_col_01_wraps_new_4k_1796800032977.jpg"
+                    src={cachedSrc('/src/assets/images/services_col_01_wraps_new_4k_1796800032977.jpg')}
                     alt="4K front three-quarter satin obsidian black and neon lime-green full vinyl wrapped GT sports coupe"
+                    loading="eager"
+                    decoding="async"
                     referrerPolicy="no-referrer"
                     className="w-full h-full object-cover object-bottom select-none block transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-105"
                   />
@@ -482,26 +559,29 @@ export default function App() {
                 data-gsap="service-strip-col"
                 className="group relative flex flex-col justify-between bg-white border-b lg:border-r border-[#141412]/12 pt-6 overflow-hidden"
               >
-                <div className="px-6 xl:px-7">
+                <div className="px-5 sm:px-6 xl:px-7">
                   <div data-gsap="strip-num" className="flex items-start gap-1">
                     <span className="font-display text-[22px] leading-none text-[#141412]">
                       02
                     </span>
+                    <span className="w-1.5 h-[2px] bg-[#9AD519] mt-1 inline-block" />
                   </div>
                   <h3 className="mt-2.5 font-display text-[24px] xl:text-[27px] leading-[0.94] tracking-[0.01em] text-[#141412] uppercase">
                     PPF
                   </h3>
-                  <p className="mt-2 text-[12.5px] leading-[1.45] text-[#3A3734] max-w-[190px]">
+                  <p className="mt-2 text-[12.5px] leading-[1.45] text-[#3A3734] max-w-[260px] lg:max-w-[190px]">
                     Paint protection for long lasting shine.
                   </p>
                 </div>
                 <div
                   data-gsap="strip-img-wrap"
-                  className="mt-2 w-full h-[280px] sm:h-[300px] lg:h-[310px] xl:h-[360px] flex items-end overflow-hidden"
+                  className="mt-3 w-full h-[230px] sm:h-[280px] lg:h-[310px] xl:h-[360px] flex items-end overflow-hidden"
                 >
                   <img
-                    src="/src/assets/images/services_col_02_ppf_v2_4k_1796733577971.jpg"
+                    src={cachedSrc('/src/assets/images/services_col_02_ppf_v2_4k_1796733577971.jpg')}
                     alt="4K gloss-black sports car hood protected with water-beading Paint Protection Film"
+                    loading="eager"
+                    decoding="async"
                     referrerPolicy="no-referrer"
                     className="w-full h-full object-cover object-bottom select-none block transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-105"
                   />
@@ -513,7 +593,7 @@ export default function App() {
                 data-gsap="service-strip-col"
                 className="group relative flex flex-col justify-between bg-[#ECECEE] border-b sm:border-r border-[#141412]/12 pt-6 overflow-hidden"
               >
-                <div className="px-6 xl:px-7">
+                <div className="px-5 sm:px-6 xl:px-7">
                   <div data-gsap="strip-num" className="flex items-start gap-1">
                     <span className="font-display text-[22px] leading-none text-[#141412]">
                       03
@@ -527,17 +607,19 @@ export default function App() {
                     <br />
                     GRAPHICS
                   </h3>
-                  <p className="mt-2 text-[12.5px] leading-[1.45] text-[#3A3734] max-w-[195px]">
+                  <p className="mt-2 text-[12.5px] leading-[1.45] text-[#3A3734] max-w-[260px] lg:max-w-[195px]">
                     Stand out with unique designs &amp; graphics.
                   </p>
                 </div>
                 <div
                   data-gsap="strip-img-wrap"
-                  className="mt-2 w-full h-[280px] sm:h-[300px] lg:h-[310px] xl:h-[360px] flex items-end overflow-hidden"
+                  className="mt-3 w-full h-[230px] sm:h-[280px] lg:h-[310px] xl:h-[360px] flex items-end overflow-hidden"
                 >
                   <img
-                    src="/src/assets/images/services_col_03_graphics_v2_4k_1796733575175.jpg"
+                    src={cachedSrc('/src/assets/images/services_col_03_graphics_v2_4k_1796733575175.jpg')}
                     alt="4K custom printed vinyl wrap roll featuring black, white, and neon lime geometric livery graphics"
+                    loading="eager"
+                    decoding="async"
                     referrerPolicy="no-referrer"
                     className="w-full h-full object-cover object-bottom select-none block transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-105"
                   />
@@ -549,28 +631,31 @@ export default function App() {
                 data-gsap="service-strip-col"
                 className="group relative flex flex-col justify-between bg-gradient-to-b from-[#969B9F] via-[#8C9196] to-[#83888D] border-b lg:border-r border-[#141412]/12 pt-6 overflow-hidden"
               >
-                <div className="px-6 xl:px-7">
+                <div className="px-5 sm:px-6 xl:px-7">
                   <div data-gsap="strip-num" className="flex items-start gap-1">
                     <span className="font-display text-[22px] leading-none text-[#141412]">
                       04
                     </span>
+                    <span className="w-1.5 h-[2px] bg-[#9AD519] mt-1 inline-block" />
                   </div>
                   <h3 className="mt-2.5 font-display text-[24px] xl:text-[27px] leading-[0.94] tracking-[0.01em] text-[#141412] uppercase">
                     POWDER
                     <br />
                     COATING
                   </h3>
-                  <p className="mt-2 text-[12.5px] leading-[1.45] text-[#141412]/90 max-w-[185px]">
+                  <p className="mt-2 text-[12.5px] leading-[1.45] text-[#141412]/90 max-w-[260px] lg:max-w-[185px]">
                     Durable finish. Bold colours.
                   </p>
                 </div>
                 <div
                   data-gsap="strip-img-wrap"
-                  className="mt-2 w-full h-[280px] sm:h-[300px] lg:h-[310px] xl:h-[360px] flex items-end overflow-hidden"
+                  className="mt-3 w-full h-[230px] sm:h-[280px] lg:h-[310px] xl:h-[360px] flex items-end overflow-hidden"
                 >
                   <img
-                    src="/src/assets/images/services_col_04_powder_v2_4k_1796733579193.jpg"
+                    src={cachedSrc('/src/assets/images/services_col_04_powder_v2_4k_1796733579193.jpg')}
                     alt="4K gloss-black powder-coated forged alloy wheel with neon lime-green performance brake caliper"
+                    loading="eager"
+                    decoding="async"
                     referrerPolicy="no-referrer"
                     className="w-full h-full object-cover object-bottom select-none block transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-105"
                   />
@@ -580,30 +665,33 @@ export default function App() {
               {/* Column 05: CERAMIC COATING (Dark Studio Charcoal Card) */}
               <div
                 data-gsap="service-strip-col"
-                className="group relative flex flex-col justify-between bg-[#050605] text-white border-b border-[#141412]/12 pt-6 overflow-hidden"
+                className="group relative sm:col-span-2 lg:col-span-1 flex flex-col justify-between bg-[#050605] text-white border-b border-[#141412]/12 pt-6 overflow-hidden"
               >
-                <div className="px-6 xl:px-7">
+                <div className="px-5 sm:px-6 xl:px-7">
                   <div data-gsap="strip-num" className="flex items-start gap-1">
                     <span className="font-display text-[22px] leading-none text-white/90">
                       05
                     </span>
+                    <span className="w-1.5 h-[2px] bg-[#9AD519] mt-1 inline-block" />
                   </div>
                   <h3 className="mt-2.5 font-display text-[24px] xl:text-[27px] leading-[0.94] tracking-[0.01em] text-white uppercase">
                     CERAMIC
                     <br />
                     COATING
                   </h3>
-                  <p className="mt-2 text-[12.5px] leading-[1.45] text-white/75 max-w-[190px]">
+                  <p className="mt-2 text-[12.5px] leading-[1.45] text-white/75 max-w-[260px] lg:max-w-[190px]">
                     Ultimate protection with a deep gloss.
                   </p>
                 </div>
                 <div
                   data-gsap="strip-img-wrap"
-                  className="mt-2 w-full h-[280px] sm:h-[300px] lg:h-[310px] xl:h-[360px] flex items-end overflow-hidden"
+                  className="mt-3 w-full h-[230px] sm:h-[280px] lg:h-[310px] xl:h-[360px] flex items-end overflow-hidden"
                 >
                   <img
-                    src="/src/assets/images/services_col_05_ceramic_v2_4k_1796733577329.jpg"
+                    src={cachedSrc('/src/assets/images/services_col_05_ceramic_v2_4k_1796733577329.jpg')}
                     alt="4K dark studio hydrophobic water-beaded ceramic-coated sports car hood"
+                    loading="eager"
+                    decoding="async"
                     referrerPolicy="no-referrer"
                     className="w-full h-full object-cover object-bottom select-none block transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-105"
                   />
@@ -613,625 +701,664 @@ export default function App() {
           </section>
 
           {/* ---------------------------------------------------------------
-              EXISTING SERVICE 01: FULL & VINYL WRAPS. (Pinned Scroll Showcase)
-              Preserved immediately after the 5-Column Services Strip.
+              SERVICE 01: FULL & VINYL WRAPS. (Pinned Scroll Showcase)
+             --------------------------------------------------------------- */}
+          <section
+            id="service-01-wraps"
+            data-gsap="pinned-service"
+            data-visual-side="right"
+            className="relative w-full bg-white overflow-hidden lg:min-h-[clamp(520px,38vw,700px)] flex flex-col lg:flex-row lg:items-center border-b border-[#141412]/8 lg:border-b-0"
+          >
+            {/* Section 01 Left Content Column (Frosted reading panel over vivid background car on mobile, flush-left on desktop) */}
+            <div className="relative z-10 w-full px-4 sm:px-8 lg:px-[5vw] pt-28 sm:pt-36 pb-6 lg:py-14">
+              <div className="bg-white/90 backdrop-blur-md rounded-2xl p-5 sm:p-7 border border-[#141412]/10 shadow-[0_14px_38px_rgba(0,0,0,0.12)] lg:bg-transparent lg:backdrop-blur-none lg:rounded-none lg:p-0 lg:border-0 lg:shadow-none lg:w-[44%] xl:w-[42%]">
+                <div className="flex items-center gap-3 mb-2">
+                  <span
+                    data-gsap="service-stage-num"
+                    className="text-[15px] font-extrabold text-[#141412] tabular-nums inline-block"
+                  >
+                    01.
+                  </span>
+                  <span
+                    data-gsap="service-stage-rule"
+                    className="w-14 h-[1px] bg-[#141412]/25 inline-block"
+                  />
+                </div>
+
+                <h2 className="font-display text-[46px] sm:text-[72px] lg:text-[76px] xl:text-[88px] leading-[0.87] tracking-[-0.01em] text-[#141412] uppercase">
+                  <span className="block overflow-hidden">
+                    <span data-gsap="service-stage-line" className="block">
+                      FULL &amp;
+                    </span>
+                  </span>
+                  <span className="block overflow-hidden">
+                    <span data-gsap="service-stage-line" className="block sm:whitespace-nowrap">
+                      VINYL WRAPS<span className="text-[#9AD519]">.</span>
+                    </span>
+                  </span>
+                </h2>
+
+                <p
+                  data-gsap="service-stage-copy"
+                  className="mt-3.5 text-[12px] sm:text-[13px] font-bold tracking-[0.07em] leading-[1.5] text-[#282624] uppercase max-w-[380px]"
+                >
+                  TRANSFORM YOUR RIDE WITH PREMIUM VINYL WRAPS.
+                </p>
+
+                <p
+                  data-gsap="service-stage-copy"
+                  className="mt-3.5 text-[13.5px] sm:text-[14px] leading-[1.65] text-[#3A3734] max-w-[440px]"
+                >
+                  Give your vehicle a complete showroom color transformation without permanently altering its factory finish. We install flagship 3M 2080, Avery Dennison Supreme, and Inozetek cast vinyl films in gloss, satin, matte, metallic, and color-shift finishes.
+                </p>
+
+                <p
+                  data-gsap="service-stage-copy"
+                  className="mt-3 text-[13.5px] sm:text-[14px] leading-[1.65] text-[#3A3734] max-w-[440px]"
+                >
+                  Every installation begins with a full decontamination wash, clay-bar prep, and careful trim removal so edges tuck seamlessly behind body panels—100% paint-safe and fully reversible.
+                </p>
+
+                {/* Vertical Stem List with 4 Lime-Green Triangle Markers */}
+                <div className="mt-6 pl-1">
+                  <ul className="relative border-l border-[#141412]/30 pl-4 space-y-2.5 text-[10.5px] sm:text-[11px] font-bold tracking-[0.06em] text-[#3A3734] uppercase">
+                    {[
+                      'BOLD COLORS & SATIN / MATTE / GLOSS FINISHES',
+                      'DISASSEMBLED TRIM & SEAMLESS TUCKED EDGES',
+                      '100% REVERSIBLE OEM PAINT-SAFE ADHESIVE',
+                      '5-YEAR STUDIO CRAFTSMANSHIP WARRANTY',
+                    ].map((bullet) => (
+                      <li
+                        key={bullet}
+                        data-gsap="service-stage-item"
+                        className="relative flex items-center"
+                      >
+                        <span
+                          className="absolute -left-[19px] w-0 h-0 border-y-[3.5px] border-y-transparent border-l-[5px] border-l-[#9AD519]"
+                          aria-hidden="true"
+                        />
+                        <span>{bullet}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+            </div>
+
+            {/* Exact 4K Car Artwork: full-bleed background behind text on mobile, flush-right on desktop */}
+            <div
+              data-gsap="service-stage-visual"
+              className="absolute inset-0 lg:inset-auto lg:top-0 lg:right-0 w-full h-full lg:w-[58%] lg:h-full pointer-events-none z-0 select-none flex items-end justify-end overflow-hidden"
+            >
+              <img
+                src={cachedSrc('/src/assets/images/exact_4k_service_01_vinyl_car_1796709977321.jpg')}
+                alt="4K front three-quarter view of lime-green and black geometric vinyl wrapped sports coupe"
+                loading="eager"
+                decoding="async"
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover object-[55%_52%] lg:object-contain lg:object-right-bottom blend-white service-01-mask select-none"
+              />
+            </div>
+            {/* Mobile-only gentle bottom-edge blend keeping top artwork 100% vivid */}
+            <div
+              aria-hidden="true"
+              className="lg:hidden absolute inset-0 z-[1] bg-gradient-to-t from-white/65 via-transparent to-transparent pointer-events-none"
+            />
+          </section>
+
+          {/* ---------------------------------------------------------------
+              SERVICE 02: PAINT PROTECTION FILM. (Pinned Scroll Showcase)
+             --------------------------------------------------------------- */}
+          <section
+            data-gsap="pinned-service"
+            data-visual-side="left"
+            className="relative w-full pt-28 sm:pt-36 pb-6 lg:py-14 overflow-hidden bg-white border-b border-[#141412]/8 lg:border-b-0"
+          >
+            <div className="grid grid-cols-1 lg:grid-cols-12 items-center gap-3.5 lg:gap-0">
+              {/* Flush-Left Spotless 4K PPF Roll Visual (background on mobile, 5 cols left on desktop) */}
+              <div
+                data-gsap="service-stage-visual"
+                className="absolute inset-0 z-0 pointer-events-none lg:pointer-events-auto lg:inset-auto lg:order-1 lg:col-span-5 lg:relative pr-0 lg:pr-4 flex items-center overflow-hidden"
+              >
+                <img
+                  src={cachedSrc('/src/assets/images/fixed_4k_service_02_ppf_roll_1796711029414.jpg')}
+                  alt="4K crystal-clear Paint Protection Film roll with water droplets and lime-green diagonal band"
+                  loading="eager"
+                  decoding="async"
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full lg:h-auto lg:max-h-[38vw] object-cover object-[40%_40%] lg:object-contain lg:object-left blend-white service-02-mask select-none"
+                />
+              </div>
+              <div
+                aria-hidden="true"
+                className="lg:hidden absolute inset-0 z-[1] bg-gradient-to-t from-white/65 via-transparent to-transparent pointer-events-none"
+              />
+
+              {/* Center Heading & Body Copy (5 cols on desktop for generous text breathing room) */}
+              <div className="order-1 lg:order-2 lg:col-span-5 px-4 sm:px-8 lg:px-6 xl:px-10 relative z-10">
+                <div className="bg-white/90 backdrop-blur-md rounded-2xl p-5 sm:p-7 border border-[#141412]/10 shadow-[0_14px_38px_rgba(0,0,0,0.12)] lg:bg-transparent lg:backdrop-blur-none lg:rounded-none lg:p-0 lg:border-0 lg:shadow-none">
+                <div className="flex items-center gap-3 mb-2">
+                  <span
+                    data-gsap="service-stage-num"
+                    className="text-[15px] font-extrabold text-[#141412] tabular-nums inline-block"
+                  >
+                    02.
+                  </span>
+                  <span
+                    data-gsap="service-stage-rule"
+                    className="w-14 h-[1px] bg-[#141412]/25 inline-block"
+                  />
+                </div>
+
+                <h2 className="font-display text-[44px] sm:text-[62px] lg:text-[64px] xl:text-[78px] leading-[0.87] tracking-[-0.01em] text-[#141412] uppercase">
+                  <span className="block overflow-hidden">
+                    <span data-gsap="service-stage-line" className="block">
+                      PAINT
+                    </span>
+                  </span>
+                  <span className="block overflow-hidden">
+                    <span data-gsap="service-stage-line" className="block">
+                      PROTECTION
+                    </span>
+                  </span>
+                  <span className="block overflow-hidden">
+                    <span data-gsap="service-stage-line" className="block">
+                      FILM<span className="text-[#9AD519]">.</span>
+                    </span>
+                  </span>
+                </h2>
+
+                <p
+                  data-gsap="service-stage-copy"
+                  className="mt-3.5 text-[12px] sm:text-[13px] font-bold tracking-[0.07em] leading-[1.5] text-[#282624] uppercase max-w-[400px]"
+                >
+                  KEEP YOUR CAR SAFE FROM SCRATCHES, ROCK CHIPS &amp; ROAD DEBRIS.
+                </p>
+
+                <p
+                  data-gsap="service-stage-copy"
+                  className="mt-3.5 text-[13.5px] sm:text-[14px] leading-[1.65] text-[#3A3734] max-w-[460px]"
+                >
+                  Our optically clear 8-mil urethane Paint Protection Film creates an invisible, high-impact shield over front bumpers, hoods, fenders, mirrors, and rocker panels—or full-body coverage in gloss or stealth satin.
+                </p>
+
+                <p
+                  data-gsap="service-stage-copy"
+                  className="mt-3 text-[13.5px] sm:text-[14px] leading-[1.65] text-[#3A3734] max-w-[460px]"
+                >
+                  With an elastomeric self-healing top coat, swirl marks and light scratches vanish automatically with sunlight or warm water. Every kit is precision computer-plotted with zero blade contact on your paint and backed by a 10-year warranty.
+                </p>
+                </div>
+              </div>
+
+              {/* Far-Right Stacked Feature Column (2 cols) */}
+              <div className="order-3 lg:col-span-2 px-4 sm:px-8 lg:px-0 lg:pr-[3vw] relative z-10">
+                <div className="bg-white/90 backdrop-blur-md rounded-xl p-4 border border-[#141412]/10 shadow-[0_10px_28px_rgba(0,0,0,0.08)] lg:bg-transparent lg:backdrop-blur-none lg:rounded-none lg:p-0 lg:shadow-none lg:border-0 lg:pt-2 lg:border-l lg:border-[#141412]/20 lg:pl-5">
+                  <div className="grid grid-cols-3 lg:grid-cols-1 gap-4 lg:gap-6">
+                    {/* Self Healing */}
+                    <div data-gsap="service-stage-item" className="flex flex-col items-center text-center">
+                      <svg className="w-7 h-7 text-[#141412] mb-1.5 shrink-0" viewBox="0 0 28 28" fill="none" stroke="currentColor" strokeWidth="1.6">
+                        <path d="M14 3 5 7v7c0 6.2 3.8 11.6 9 13 5.2-1.4 9-6.8 9-13V7l-9-4Z" strokeLinejoin="round" />
+                        <path d="m10 14.5 2.7 2.7L18.5 11" strokeLinecap="round" strokeLinejoin="round" />
+                      </svg>
+                      <span className="text-[11px] font-bold leading-[1.25] text-[#1E1D1B]">
+                        Self Healing
+                      </span>
+                    </div>
+
+                    {/* Crystal Clear */}
+                    <div data-gsap="service-stage-item" className="flex flex-col items-center text-center">
+                      <svg className="w-7 h-7 text-[#141412] mb-1.5 shrink-0" viewBox="0 0 28 28" fill="none" stroke="currentColor" strokeWidth="1.6">
+                        <path d="M6 5h16l4 6-12 13L2 11l4-6Z" strokeLinejoin="round" />
+                        <path d="M2 11h24M14 24 9 11l3-6m2 19 5-13-3-6" strokeLinejoin="round" />
+                      </svg>
+                      <span className="text-[11px] font-bold leading-[1.25] text-[#1E1D1B]">
+                        Crystal Clear
+                      </span>
+                    </div>
+
+                    {/* UV Resistant */}
+                    <div data-gsap="service-stage-item" className="flex flex-col items-center text-center">
+                      <svg className="w-7 h-7 text-[#141412] mb-1.5 shrink-0" viewBox="0 0 28 28" fill="none" stroke="currentColor" strokeWidth="1.6">
+                        <circle cx="14" cy="14" r="5" />
+                        <path d="M14 3v3M14 22v3M3 14h3M22 14h3M6.2 6.2l2.1 2.1M19.7 19.7l2.1 2.1M21.8 6.2l-2.1 2.1M8.3 19.7l-2.1 2.1" strokeLinecap="round" />
+                      </svg>
+                      <span className="text-[11px] font-bold leading-[1.25] text-[#1E1D1B]">
+                        UV Resistant
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* ---------------------------------------------------------------
+              SERVICE 03: CUSTOM WRAPS & GRAPHICS. (Pinned Scroll Showcase)
              --------------------------------------------------------------- */}
           <section
             data-gsap="pinned-service"
             data-visual-side="right"
-            className="relative w-full bg-white overflow-hidden lg:min-h-[clamp(520px,38vw,720px)] flex items-center"
+            className="relative w-full pt-28 sm:pt-36 pb-6 lg:py-14 overflow-hidden bg-white border-b border-[#141412]/8 lg:border-b-0"
           >
-            {/* Exact 4K Car + Top Diagonal Slash Artwork flush-right & bounded to Section 01 */}
-            <div
-              data-gsap="service-stage-visual"
-              className="relative lg:absolute lg:top-0 lg:right-0 lg:w-[60%] lg:h-full pointer-events-none z-0 select-none flex items-end justify-end overflow-hidden"
-            >
-              <img
-                src="/src/assets/images/exact_4k_service_01_vinyl_car_1796709977321.jpg"
-                alt="4K front three-quarter view of lime-green and black geometric vinyl wrapped sports coupe"
-                referrerPolicy="no-referrer"
-                className="w-full h-auto lg:h-full object-contain object-right-bottom blend-white service-01-mask select-none"
+            <div className="grid grid-cols-1 lg:grid-cols-12 items-center gap-6 lg:gap-0">
+              {/* Left Text Column (5 cols on desktop so headline & copy never cramp) */}
+              <div className="order-1 lg:col-span-5 px-4 sm:px-8 lg:pl-[5vw] lg:pr-6 relative z-10">
+                <div className="bg-white/90 backdrop-blur-md rounded-2xl p-5 sm:p-7 border border-[#141412]/10 shadow-[0_14px_38px_rgba(0,0,0,0.12)] lg:bg-transparent lg:backdrop-blur-none lg:rounded-none lg:p-0 lg:border-0 lg:shadow-none">
+                <div className="flex items-center gap-3 mb-2">
+                  <span
+                    data-gsap="service-stage-num"
+                    className="text-[15px] font-extrabold text-[#141412] tabular-nums inline-block"
+                  >
+                    03.
+                  </span>
+                  <span
+                    data-gsap="service-stage-rule"
+                    className="w-14 h-[1px] bg-[#141412]/25 inline-block"
+                  />
+                </div>
+
+                <h2 className="font-display text-[44px] sm:text-[62px] lg:text-[64px] xl:text-[78px] leading-[0.87] tracking-[-0.01em] text-[#141412] uppercase">
+                  <span className="block overflow-hidden">
+                    <span data-gsap="service-stage-line" className="block">
+                      CUSTOM
+                    </span>
+                  </span>
+                  <span className="block overflow-hidden">
+                    <span data-gsap="service-stage-line" className="block">
+                      WRAPS &amp;
+                    </span>
+                  </span>
+                  <span className="block overflow-hidden">
+                    <span data-gsap="service-stage-line" className="block sm:whitespace-nowrap">
+                      GRAPHICS<span className="text-[#9AD519]">.</span>
+                    </span>
+                  </span>
+                </h2>
+
+                <p
+                  data-gsap="service-stage-copy"
+                  className="mt-3.5 text-[12px] sm:text-[13px] font-bold tracking-[0.07em] leading-[1.5] text-[#282624] uppercase max-w-[400px]"
+                >
+                  STAND OUT WITH UNIQUE WRAPS AND EYE-CATCHING DESIGNS.
+                </p>
+
+                <p
+                  data-gsap="service-stage-copy"
+                  className="mt-3.5 text-[13.5px] sm:text-[14px] leading-[1.65] text-[#3A3734] max-w-[460px]"
+                >
+                  Turn any concept into a one-of-one rolling centerpiece. Our in-house designers map your vehicle in 3D so motorsport liveries, geometric camo, chrome accents, and commercial brand graphics flow seamlessly across every crease and vent.
+                </p>
+
+                <p
+                  data-gsap="service-stage-copy"
+                  className="mt-3 text-[13.5px] sm:text-[14px] leading-[1.65] text-[#3A3734] max-w-[460px]"
+                >
+                  Every panel is printed on wide-format 4K archival latex equipment and sealed with a thick UV-blocking gloss, satin, or matte overlaminate so colors stay razor-sharp through years of sun and highway miles.
+                </p>
+
+                {/* Vertical Stem List matching Service 01 typography */}
+                <div className="mt-6 pl-1">
+                  <ul className="relative border-l border-[#141412]/30 pl-4 space-y-2.5 text-[10.5px] sm:text-[11px] font-bold tracking-[0.06em] text-[#3A3734] uppercase">
+                    {[
+                      'BESPOKE 3D LIVERY & STREET-ART DESIGN',
+                      'COMMERCIAL FLEET & BUSINESS BRANDING',
+                      'UV-LAMINATED 4K WIDE-FORMAT PRINT',
+                      'REFLECTIVE, METALLIC & CHROME OVERLAYS',
+                    ].map((bullet) => (
+                      <li
+                        key={bullet}
+                        data-gsap="service-stage-item"
+                        className="relative flex items-center"
+                      >
+                        <span
+                          className="absolute -left-[19px] w-0 h-0 border-y-[3.5px] border-y-transparent border-l-[5px] border-l-[#9AD519]"
+                          aria-hidden="true"
+                        />
+                        <span>{bullet}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+                </div>
+              </div>
+
+              {/* Flush-Right 4K Custom Graphics Car Visual (background on mobile, 7 cols right on desktop) */}
+              <div
+                data-gsap="service-stage-visual"
+                className="absolute inset-0 z-0 pointer-events-none lg:pointer-events-auto lg:inset-auto lg:order-2 lg:col-span-7 lg:relative flex justify-end overflow-hidden"
+              >
+                <img
+                  src={cachedSrc('/src/assets/images/exact_4k_service_03_custom_car_1796709982902.jpg')}
+                  alt="4K sports coupe wrapped in black, white, and lime-green custom street-art graphics with paint splatter"
+                  loading="eager"
+                  decoding="async"
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full lg:h-auto lg:max-h-[40vw] object-cover object-[65%_48%] lg:object-contain lg:object-right blend-white service-03-mask select-none"
+                />
+              </div>
+              <div
+                aria-hidden="true"
+                className="lg:hidden absolute inset-0 z-[1] bg-gradient-to-t from-white/65 via-transparent to-transparent pointer-events-none"
               />
             </div>
+          </section>
 
-              {/* Section 01 Left Content Column */}
-              <div className="relative z-10 w-full px-6 sm:px-10 lg:px-[5vw] pt-10 sm:pt-12 lg:pt-14 pb-10 lg:pb-14">
-                <div className="lg:w-[40%]">
-                  <div className="flex items-center gap-3 mb-2">
-                    <span
-                      data-gsap="service-stage-num"
-                      className="text-[15px] font-extrabold text-[#141412] tabular-nums inline-block"
-                    >
-                      01.
-                    </span>
-                    <span
-                      data-gsap="service-stage-rule"
-                      className="w-14 h-[1px] bg-[#141412]/25 inline-block"
-                    />
-                  </div>
-
-                  <h2 className="font-display text-[68px] sm:text-[82px] xl:text-[92px] leading-[0.87] tracking-[-0.01em] text-[#141412] uppercase">
-                    <span className="block overflow-hidden">
-                      <span data-gsap="service-stage-line" className="block">
-                        FULL &amp;
-                      </span>
-                    </span>
-                    <span className="block overflow-hidden">
-                      <span data-gsap="service-stage-line" className="block whitespace-nowrap">
-                        VINYL WRAPS<span className="text-[#9AD519]">.</span>
-                      </span>
-                    </span>
-                  </h2>
-
-                  <p
-                    data-gsap="service-stage-copy"
-                    className="mt-3.5 text-[12px] sm:text-[13px] font-bold tracking-[0.07em] leading-[1.5] text-[#282624] uppercase max-w-[360px]"
-                  >
-                    TRANSFORM YOUR RIDE WITH PREMIUM VINYL WRAPS.
-                  </p>
-
-                  <p
-                    data-gsap="service-stage-copy"
-                    className="mt-4 text-[13.5px] sm:text-[14px] leading-[1.65] text-[#3A3734] max-w-[430px]"
-                  >
-                    Give your vehicle a complete showroom color transformation without permanently altering its factory finish. We install flagship 3M 2080, Avery Dennison Supreme, and Inozetek cast vinyl films in deep gloss, stealth satin, ultra-matte, brushed metallic, and liquid color-shift finishes.
-                  </p>
-
-                  <p
-                    data-gsap="service-stage-copy"
-                    className="mt-3 text-[13.5px] sm:text-[14px] leading-[1.65] text-[#3A3734] max-w-[430px]"
-                  >
-                    Every installation begins with a full decontamination wash, clay-bar prep, and careful removal of badges, handles, and trim so every edge tucks seamlessly behind body panels for a genuine paint-like result that remains 100% reversible whenever you are ready for a new look.
-                  </p>
-
-                  {/* Vertical Stem List with 4 Lime-Green Triangle Markers */}
-                  <div className="mt-7 pl-1">
-                    <ul className="relative border-l border-[#141412]/30 pl-4 space-y-2.5 text-[10.5px] sm:text-[11px] font-bold tracking-[0.06em] text-[#3A3734] uppercase">
-                      {[
-                        'BOLD COLORS & SATIN / MATTE / GLOSS FINISHES',
-                        'DISASSEMBLED TRIM & SEAMLESS TUCKED EDGES',
-                        '100% REVERSIBLE OEM PAINT-SAFE ADHESIVE',
-                        '5-YEAR STUDIO CRAFTSMANSHIP WARRANTY',
-                      ].map((bullet) => (
-                        <li
-                          key={bullet}
-                          data-gsap="service-stage-item"
-                          className="relative flex items-center"
-                        >
-                          <span
-                            className="absolute -left-[19px] w-0 h-0 border-y-[3.5px] border-y-transparent border-l-[5px] border-l-[#9AD519]"
-                            aria-hidden="true"
-                          />
-                          <span>{bullet}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                </div>
+          {/* ---------------------------------------------------------------
+              SERVICE 04: POWDER COATING. (Pinned Scroll Showcase)
+             --------------------------------------------------------------- */}
+          <section
+            data-gsap="pinned-service"
+            data-visual-side="left"
+            className="relative w-full pt-28 sm:pt-36 pb-6 lg:py-14 overflow-hidden bg-white border-b border-[#141412]/8 lg:border-b-0"
+          >
+            <div className="grid grid-cols-1 lg:grid-cols-12 items-center gap-3.5 lg:gap-0">
+              {/* Flush-Left 4K Forged Wheel on Dark Rocks Visual (background on mobile, 5 cols left on desktop) */}
+              <div
+                data-gsap="service-stage-visual"
+                className="absolute inset-0 z-0 pointer-events-none lg:pointer-events-auto lg:inset-auto lg:order-1 lg:col-span-5 lg:relative pr-0 lg:pr-4 overflow-hidden"
+              >
+                <img
+                  src={cachedSrc('/src/assets/images/exact_4k_service_04_powder_wheel_1796709982867.jpg')}
+                  alt="4K gloss-black powder-coated forged wheel with lime-green inner barrel resting on dark rocks"
+                  loading="eager"
+                  decoding="async"
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full lg:h-auto lg:max-h-[38vw] object-cover object-center lg:object-contain lg:object-left blend-white service-04-mask select-none"
+                />
               </div>
-            </section>
+              <div
+                aria-hidden="true"
+                className="lg:hidden absolute inset-0 z-[1] bg-gradient-to-t from-white/65 via-transparent to-transparent pointer-events-none"
+              />
 
-            {/* ---------------------------------------------------------------
-                SERVICE 02: PAINT PROTECTION FILM. (Pinned Scroll Showcase)
-                Zero negative margin — completely clear of Section 01.
-               --------------------------------------------------------------- */}
-            <section
-              data-gsap="pinned-service"
-              data-visual-side="left"
-              className="relative w-full py-10 lg:py-14 overflow-hidden bg-white"
-            >
-              <div className="grid grid-cols-1 lg:grid-cols-12 items-center gap-8 lg:gap-0">
-                {/* Flush-Left Spotless 4K PPF Roll Visual (6 cols) */}
-                <div
-                  data-gsap="service-stage-visual"
-                  className="lg:col-span-6 relative pr-0 lg:pr-6 flex items-center overflow-hidden"
-                >
-                  <img
-                    src="/src/assets/images/fixed_4k_service_02_ppf_roll_1796711029414.jpg"
-                    alt="4K crystal-clear Paint Protection Film roll with water droplets and lime-green diagonal band"
-                    referrerPolicy="no-referrer"
-                    className="w-full h-auto lg:max-h-[38vw] object-contain object-left blend-white service-02-mask select-none"
+              {/* Center Heading & Body Copy (5 cols on desktop for generous text breathing room) */}
+              <div className="order-1 lg:order-2 lg:col-span-5 px-4 sm:px-8 lg:px-6 xl:px-10 relative z-10">
+                <div className="bg-white/90 backdrop-blur-md rounded-2xl p-5 sm:p-7 border border-[#141412]/10 shadow-[0_14px_38px_rgba(0,0,0,0.12)] lg:bg-transparent lg:backdrop-blur-none lg:rounded-none lg:p-0 lg:border-0 lg:shadow-none">
+                <div className="flex items-center gap-3 mb-2">
+                  <span
+                    data-gsap="service-stage-num"
+                    className="text-[15px] font-extrabold text-[#141412] tabular-nums inline-block"
+                  >
+                    04.
+                  </span>
+                  <span
+                    data-gsap="service-stage-rule"
+                    className="w-14 h-[1px] bg-[#141412]/25 inline-block"
                   />
                 </div>
 
-                {/* Center Heading & CTA (4 cols) */}
-                <div className="lg:col-span-4 px-6 sm:px-10 lg:px-[3vw]">
-                  <div className="flex items-center gap-3 mb-2">
-                    <span
-                      data-gsap="service-stage-num"
-                      className="text-[15px] font-extrabold text-[#141412] tabular-nums inline-block"
-                    >
-                      02.
+                <h2 className="font-display text-[44px] sm:text-[62px] lg:text-[64px] xl:text-[78px] leading-[0.87] tracking-[-0.01em] text-[#141412] uppercase">
+                  <span className="block overflow-hidden">
+                    <span data-gsap="service-stage-line" className="block">
+                      POWDER
                     </span>
-                    <span
-                      data-gsap="service-stage-rule"
-                      className="w-14 h-[1px] bg-[#141412]/25 inline-block"
-                    />
-                  </div>
-
-                  <h2 className="font-display text-[62px] sm:text-[74px] xl:text-[84px] leading-[0.87] tracking-[-0.01em] text-[#141412] uppercase">
-                    <span className="block overflow-hidden">
-                      <span data-gsap="service-stage-line" className="block">
-                        PAINT
-                      </span>
+                  </span>
+                  <span className="block overflow-hidden">
+                    <span data-gsap="service-stage-line" className="block">
+                      COATING<span className="text-[#9AD519]">.</span>
                     </span>
-                    <span className="block overflow-hidden">
-                      <span data-gsap="service-stage-line" className="block">
-                        PROTECTION
-                      </span>
-                    </span>
-                    <span className="block overflow-hidden">
-                      <span data-gsap="service-stage-line" className="block">
-                        FILM<span className="text-[#9AD519]">.</span>
-                      </span>
-                    </span>
-                  </h2>
+                  </span>
+                </h2>
 
-                  <p
-                    data-gsap="service-stage-copy"
-                    className="mt-3.5 text-[11.5px] sm:text-[12.5px] font-bold tracking-[0.06em] leading-[1.5] text-[#282624] uppercase max-w-[340px]"
-                  >
-                    KEEP YOUR CAR SAFE FROM SCRATCHES, ROCK CHIPS &amp; MORE.
-                  </p>
+                <p
+                  data-gsap="service-stage-copy"
+                  className="mt-3.5 text-[12px] sm:text-[13px] font-bold tracking-[0.07em] leading-[1.5] text-[#282624] uppercase max-w-[400px]"
+                >
+                  DURABLE. STYLISH. LONG LASTING.
+                </p>
 
-                  <p
-                    data-gsap="service-stage-copy"
-                    className="mt-4 text-[13.5px] sm:text-[14px] leading-[1.65] text-[#3A3734] max-w-[400px]"
-                  >
-                    Our optically clear 8-mil urethane Paint Protection Film creates an invisible, high-impact shield over vulnerable front bumpers, hoods, fenders, mirrors, and rocker panels—or full-body coverage in high-gloss or stealth satin.
-                  </p>
+                <p
+                  data-gsap="service-stage-copy"
+                  className="mt-3.5 text-[13.5px] sm:text-[14px] leading-[1.65] text-[#3A3734] max-w-[460px]"
+                >
+                  Upgrade your wheels, brake calipers, exhaust tips, and suspension hardware with an industrial finish far tougher than liquid paint. Each set is dismounted, chemically stripped to bare alloy, media-blasted, and pre-baked.
+                </p>
 
-                  <p
-                    data-gsap="service-stage-copy"
-                    className="mt-3 text-[13.5px] sm:text-[14px] leading-[1.65] text-[#3A3734] max-w-[400px]"
-                  >
-                    Engineered with an elastomeric self-healing top coat, light swirl marks and surface scratches vanish automatically with sunlight or warm water. Every kit is precision computer-plotted to your exact chassis with zero blade contact on your paint and backed by a 10-year warranty against yellowing, cracking, or peeling.
-                  </p>
+                <p
+                  data-gsap="service-stage-copy"
+                  className="mt-3 text-[13.5px] sm:text-[14px] leading-[1.65] text-[#3A3734] max-w-[460px]"
+                >
+                  We electrostatically coat your chosen gloss black, satin bronze, candy metallic, or neon lime finish and thermally cure every piece at 400°F—delivering extreme resistance to brake dust, heat cycles, curb rash, and corrosion.
+                </p>
                 </div>
+              </div>
 
-                {/* Far-Right Stacked Feature Column (2 cols) */}
-                <div className="lg:col-span-2 px-6 sm:px-10 lg:px-0 lg:pr-[4vw]">
-                  <div className="lg:border-l lg:border-[#141412]/20 lg:pl-6 py-2">
-                    <div className="grid grid-cols-3 lg:grid-cols-1 gap-6">
-                      {/* Self Healing */}
-                      <div data-gsap="service-stage-item" className="flex flex-col items-center text-center">
-                        <svg className="w-7 h-7 text-[#141412] mb-1.5" viewBox="0 0 28 28" fill="none" stroke="currentColor" strokeWidth="1.6">
-                          <path d="M14 3 5 7v7c0 6.2 3.8 11.6 9 13 5.2-1.4 9-6.8 9-13V7l-9-4Z" strokeLinejoin="round" />
-                          <path d="m10 14.5 2.7 2.7L18.5 11" strokeLinecap="round" strokeLinejoin="round" />
-                        </svg>
-                        <span className="text-[11px] font-bold text-[#1E1D1B] whitespace-nowrap">
-                          Self Healing
-                        </span>
-                      </div>
-
-                      {/* Crystal Clear */}
-                      <div data-gsap="service-stage-item" className="flex flex-col items-center text-center">
-                        <svg className="w-7 h-7 text-[#141412] mb-1.5" viewBox="0 0 28 28" fill="none" stroke="currentColor" strokeWidth="1.6">
-                          <path d="M6 5h16l4 6-12 13L2 11l4-6Z" strokeLinejoin="round" />
-                          <path d="M2 11h24M14 24 9 11l3-6m2 19 5-13-3-6" strokeLinejoin="round" />
-                        </svg>
-                        <span className="text-[11px] font-bold text-[#1E1D1B] whitespace-nowrap">
-                          Crystal Clear
-                        </span>
-                      </div>
-
-                      {/* UV Resistant */}
-                      <div data-gsap="service-stage-item" className="flex flex-col items-center text-center">
-                        <svg className="w-7 h-7 text-[#141412] mb-1.5" viewBox="0 0 28 28" fill="none" stroke="currentColor" strokeWidth="1.6">
-                          <circle cx="14" cy="14" r="5" />
-                          <path d="M14 3v3M14 22v3M3 14h3M22 14h3M6.2 6.2l2.1 2.1M19.7 19.7l2.1 2.1M21.8 6.2l-2.1 2.1M8.3 19.7l-2.1 2.1" strokeLinecap="round" />
-                        </svg>
-                        <span className="text-[11px] font-bold text-[#1E1D1B] whitespace-nowrap">
-                          UV Resistant
-                        </span>
-                      </div>
+              {/* Far-Right Stacked Feature Column (2 cols, centered symmetry matching Service 02) */}
+              <div className="order-3 lg:col-span-2 px-4 sm:px-8 lg:px-0 lg:pr-[3vw] relative z-10">
+                <div className="bg-white/90 backdrop-blur-md rounded-xl p-4 border border-[#141412]/10 shadow-[0_10px_28px_rgba(0,0,0,0.08)] lg:bg-transparent lg:backdrop-blur-none lg:rounded-none lg:p-0 lg:shadow-none lg:border-0 lg:pt-2 lg:border-l lg:border-[#141412]/20 lg:pl-5">
+                  <div className="grid grid-cols-3 lg:grid-cols-1 gap-4 lg:gap-6">
+                    {/* Wide Color Options */}
+                    <div data-gsap="service-stage-item" className="flex flex-col items-center text-center">
+                      <svg className="w-7 h-7 text-[#141412] mb-1.5 shrink-0" viewBox="0 0 28 28" fill="none" stroke="currentColor" strokeWidth="1.6">
+                        <path d="M14 4a10 10 0 0 0-10 10c0 5.5 4.5 10 10 10 1.7 0 3-1.3 3-3 0-.8-.3-1.5-.8-2-.5-.5-.8-1.2-.8-2 0-1.7 1.3-3 3-3h1.6c2.2 0 4-1.8 4-4 0-3.3-4.5-6-10-6Z" />
+                        <circle cx="9.5" cy="11.5" r="1.2" fill="currentColor" />
+                        <circle cx="13.5" cy="8.5" r="1.2" fill="currentColor" />
+                        <circle cx="17.5" cy="10.5" r="1.2" fill="currentColor" />
+                      </svg>
+                      <span className="text-[11px] font-bold leading-[1.25] text-[#1E1D1B]">
+                        Wide Color Options
+                      </span>
                     </div>
-                  </div>
-                </div>
-              </div>
-            </section>
 
-            {/* ---------------------------------------------------------------
-                SERVICE 03: CUSTOM WRAPS & GRAPHICS. (Pinned Scroll Showcase)
-               --------------------------------------------------------------- */}
-            <section
-              data-gsap="pinned-service"
-              data-visual-side="right"
-              className="relative w-full py-10 lg:py-14 overflow-hidden bg-white"
-            >
-              <div className="grid grid-cols-1 lg:grid-cols-12 items-center gap-8 lg:gap-0">
-                {/* Left Text Column */}
-                <div className="lg:col-span-4 px-6 sm:px-10 lg:pl-[5vw] lg:pr-4 z-10">
-                  <div className="flex items-center gap-3 mb-2">
-                    <span
-                      data-gsap="service-stage-num"
-                      className="text-[15px] font-extrabold text-[#141412] tabular-nums inline-block"
-                    >
-                      03.
-                    </span>
-                    <span
-                      data-gsap="service-stage-rule"
-                      className="w-14 h-[1px] bg-[#141412]/25 inline-block"
-                    />
-                  </div>
-
-                  <h2 className="font-display text-[62px] sm:text-[74px] xl:text-[84px] leading-[0.87] tracking-[-0.01em] text-[#141412] uppercase">
-                    <span className="block overflow-hidden">
-                      <span data-gsap="service-stage-line" className="block">
-                        CUSTOM
-                      </span>
-                    </span>
-                    <span className="block overflow-hidden">
-                      <span data-gsap="service-stage-line" className="block">
-                        WRAPS &amp;
-                      </span>
-                    </span>
-                    <span className="block overflow-hidden">
-                      <span data-gsap="service-stage-line" className="block whitespace-nowrap">
-                        GRAPHICS<span className="text-[#9AD519]">.</span>
-                      </span>
-                    </span>
-                  </h2>
-
-                  <p
-                    data-gsap="service-stage-copy"
-                    className="mt-3.5 text-[11.5px] sm:text-[12.5px] font-bold tracking-[0.06em] leading-[1.5] text-[#282624] uppercase max-w-[340px]"
-                  >
-                    STAND OUT WITH UNIQUE WRAPS AND EYE-CATCHING DESIGNS.
-                  </p>
-
-                  <p
-                    data-gsap="service-stage-copy"
-                    className="mt-4 text-[13.5px] sm:text-[14px] leading-[1.65] text-[#3A3734] max-w-[410px]"
-                  >
-                    Turn any concept into a one-of-one rolling centerpiece. Our in-house graphic designers map your vehicle in 3D so motorsport liveries, geometric camo patterns, chrome accent overlays, and commercial brand graphics flow seamlessly across every crease, vent, and body line.
-                  </p>
-
-                  <p
-                    data-gsap="service-stage-copy"
-                    className="mt-3 text-[13.5px] sm:text-[14px] leading-[1.65] text-[#3A3734] max-w-[410px]"
-                  >
-                    We print exclusively on wide-format 4K archival latex equipment and seal every panel with a thick UV-blocking gloss, satin, or matte overlaminate so colors stay vibrant and razor-sharp through years of sun and highway miles.
-                  </p>
-
-                  {/* Vertical Stem List with 4 Lime-Green Triangle Markers */}
-                  <div className="mt-7 pl-1">
-                    <ul className="relative border-l border-[#141412]/30 pl-4 space-y-2.5 text-[12px] font-bold text-[#282624]">
-                      {[
-                        'Bespoke 3D Livery & Street-Art Design',
-                        'Commercial Fleet & Business Branding',
-                        'UV-Laminated 4K Wide-Format Print',
-                        'Reflective, Metallic & Chrome Overlays',
-                      ].map((bullet) => (
-                        <li
-                          key={bullet}
-                          data-gsap="service-stage-item"
-                          className="relative flex items-center"
-                        >
-                          <span
-                            className="absolute -left-[19px] w-0 h-0 border-y-[4px] border-y-transparent border-l-[6px] border-l-[#9AD519]"
-                            aria-hidden="true"
-                          />
-                          <span>{bullet}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                </div>
-
-                {/* Flush-Right 4K Custom Graphics Car Visual */}
-                <div
-                  data-gsap="service-stage-visual"
-                  className="lg:col-span-8 relative flex justify-end overflow-hidden"
-                >
-                  <img
-                    src="/src/assets/images/exact_4k_service_03_custom_car_1796709982902.jpg"
-                    alt="4K sports coupe wrapped in black, white, and lime-green custom street-art graphics with paint splatter"
-                    referrerPolicy="no-referrer"
-                    className="w-full h-auto lg:max-h-[42vw] object-contain object-right blend-white service-03-mask select-none"
-                  />
-                </div>
-              </div>
-            </section>
-
-            {/* ---------------------------------------------------------------
-                SERVICE 04: POWDER COATING. (Pinned Scroll Showcase)
-               --------------------------------------------------------------- */}
-            <section
-              data-gsap="pinned-service"
-              data-visual-side="left"
-              className="relative w-full py-10 lg:py-14 overflow-hidden bg-white"
-            >
-              <div className="grid grid-cols-1 lg:grid-cols-12 items-center gap-8 lg:gap-0">
-                {/* Flush-Left 4K Forged Wheel on Dark Rocks Visual */}
-                <div
-                  data-gsap="service-stage-visual"
-                  className="lg:col-span-6 relative pr-0 lg:pr-6 overflow-hidden"
-                >
-                  <img
-                    src="/src/assets/images/exact_4k_service_04_powder_wheel_1796709982867.jpg"
-                    alt="4K gloss-black powder-coated forged wheel with lime-green inner barrel resting on dark rocks"
-                    referrerPolicy="no-referrer"
-                    className="w-full h-auto lg:max-h-[40vw] object-contain object-left blend-white service-04-mask select-none"
-                  />
-                </div>
-
-                {/* Center Heading & CTA (4 cols) */}
-                <div className="lg:col-span-4 px-6 sm:px-10 lg:px-[3vw] z-10">
-                  <div className="flex items-center gap-3 mb-2">
-                    <span
-                      data-gsap="service-stage-num"
-                      className="text-[15px] font-extrabold text-[#141412] tabular-nums inline-block"
-                    >
-                      04.
-                    </span>
-                    <span
-                      data-gsap="service-stage-rule"
-                      className="w-14 h-[1px] bg-[#141412]/25 inline-block"
-                    />
-                  </div>
-
-                  <h2 className="font-display text-[62px] sm:text-[74px] xl:text-[84px] leading-[0.87] tracking-[-0.01em] text-[#141412] uppercase">
-                    <span className="block overflow-hidden">
-                      <span data-gsap="service-stage-line" className="block">
-                        POWDER
-                      </span>
-                    </span>
-                    <span className="block overflow-hidden">
-                      <span data-gsap="service-stage-line" className="block">
-                        COATING<span className="text-[#9AD519]">.</span>
-                      </span>
-                    </span>
-                  </h2>
-
-                  <p
-                    data-gsap="service-stage-copy"
-                    className="mt-3.5 text-[11.5px] sm:text-[12.5px] font-bold tracking-[0.06em] leading-[1.5] text-[#282624] uppercase"
-                  >
-                    DURABLE. STYLISH. LONG LASTING.
-                  </p>
-
-                  <p
-                    data-gsap="service-stage-copy"
-                    className="mt-4 text-[13.5px] sm:text-[14px] leading-[1.65] text-[#3A3734] max-w-[400px]"
-                  >
-                    Elevate your wheels, brake calipers, exhaust tips, and suspension hardware with an industrial-grade finish far tougher than liquid paint. Each set is fully dismounted, chemically stripped to bare alloy, media-blasted, and pre-baked to remove trapped contaminants.
-                  </p>
-
-                  <p
-                    data-gsap="service-stage-copy"
-                    className="mt-3 text-[13.5px] sm:text-[14px] leading-[1.65] text-[#3A3734] max-w-[400px]"
-                  >
-                    We electrostatically apply your choice of gloss black, satin bronze, candy metallic, or neon lime caliper finishes and thermally cure every component at 400°F—delivering extreme resistance to brake dust, heat cycles, curb rash, and road corrosion.
-                  </p>
-                </div>
-
-                {/* Far-Right Feature List with Vertical Divider */}
-                <div className="lg:col-span-2 px-6 sm:px-10 lg:px-0 lg:pr-[4vw] z-10">
-                  <div className="lg:border-l lg:border-[#141412]/20 lg:pl-6 py-2">
-                    <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-1 gap-6">
-                      {/* Wide Color Options */}
-                      <div data-gsap="service-stage-item" className="flex items-center gap-3">
-                        <svg className="w-6 h-6 text-[#141412] shrink-0" viewBox="0 0 28 28" fill="none" stroke="currentColor" strokeWidth="1.6">
-                          <path d="M14 4a10 10 0 0 0-10 10c0 5.5 4.5 10 10 10 1.7 0 3-1.3 3-3 0-.8-.3-1.5-.8-2-.5-.5-.8-1.2-.8-2 0-1.7 1.3-3 3-3h1.6c2.2 0 4-1.8 4-4 0-3.3-4.5-6-10-6Z" />
-                          <circle cx="9.5" cy="11.5" r="1.2" fill="currentColor" />
-                          <circle cx="13.5" cy="8.5" r="1.2" fill="currentColor" />
-                          <circle cx="17.5" cy="10.5" r="1.2" fill="currentColor" />
-                        </svg>
-                        <div className="text-[11px] font-bold leading-[1.25] text-[#1E1D1B]">
-                          <div>Wide Color</div>
-                          <div>Options</div>
-                        </div>
-                      </div>
-
-                      {/* Scratch Resistant */}
-                      <div data-gsap="service-stage-item" className="flex items-center gap-3">
-                        <svg className="w-6 h-6 text-[#141412] shrink-0" viewBox="0 0 28 28" fill="none" stroke="currentColor" strokeWidth="1.6">
-                          <path d="M14 3 5 7v7c0 6.2 3.8 11.6 9 13 5.2-1.4 9-6.8 9-13V7l-9-4Z" strokeLinejoin="round" />
-                          <path d="m10 14.5 2.7 2.7L18.5 11" strokeLinecap="round" strokeLinejoin="round" />
-                        </svg>
-                        <div className="text-[11px] font-bold leading-[1.25] text-[#1E1D1B]">
-                          Scratch Resistant
-                        </div>
-                      </div>
-
-                      {/* Premium Finish */}
-                      <div data-gsap="service-stage-item" className="flex items-center gap-3">
-                        <svg className="w-6 h-6 text-[#141412] shrink-0" viewBox="0 0 28 28" fill="none" stroke="currentColor" strokeWidth="1.6">
-                          <path d="m14 4 3.1 6.3 6.9 1-5 4.9 1.2 6.8-6.2-3.3-6.2 3.3 1.2-6.8-5-4.9 6.9-1L14 4Z" strokeLinejoin="round" />
-                        </svg>
-                        <div className="text-[11px] font-bold leading-[1.25] text-[#1E1D1B]">
-                          Premium Finish
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </section>
-
-            {/* ---------------------------------------------------------------
-                SERVICE 05: CERAMIC COATING. (Pinned Scroll Showcase)
-               --------------------------------------------------------------- */}
-            <section
-              data-gsap="pinned-service"
-              data-visual-side="right"
-              className="relative w-full pt-10 lg:pt-14 pb-0 overflow-hidden bg-white"
-            >
-              <div className="grid grid-cols-1 lg:grid-cols-12 items-end gap-8 lg:gap-0">
-                {/* Left Heading, CTA & 3-Column Bottom Icon Row */}
-                <div className="lg:col-span-4 px-6 sm:px-10 lg:pl-[5vw] lg:pr-2 pb-10 lg:pb-16 z-10">
-                  <div className="flex items-center gap-3 mb-2">
-                    <span
-                      data-gsap="service-stage-num"
-                      className="text-[15px] font-extrabold text-[#141412] tabular-nums inline-block"
-                    >
-                      05.
-                    </span>
-                    <span
-                      data-gsap="service-stage-rule"
-                      className="w-14 h-[1px] bg-[#141412]/25 inline-block"
-                    />
-                  </div>
-
-                  <h2 className="font-display text-[62px] sm:text-[74px] xl:text-[84px] leading-[0.87] tracking-[-0.01em] text-[#141412] uppercase">
-                    <span className="block overflow-hidden">
-                      <span data-gsap="service-stage-line" className="block">
-                        CERAMIC
-                      </span>
-                    </span>
-                    <span className="block overflow-hidden">
-                      <span data-gsap="service-stage-line" className="block">
-                        COATING<span className="text-[#9AD519]">.</span>
-                      </span>
-                    </span>
-                  </h2>
-
-                  <p
-                    data-gsap="service-stage-copy"
-                    className="mt-3.5 text-[11.5px] sm:text-[12.5px] font-bold tracking-[0.06em] leading-[1.5] text-[#282624] uppercase max-w-[330px]"
-                  >
-                    ULTIMATE PROTECTION &amp; LONG-LASTING SHINE.
-                  </p>
-
-                  <p
-                    data-gsap="service-stage-copy"
-                    className="mt-4 text-[13.5px] sm:text-[14px] leading-[1.65] text-[#3A3734] max-w-[410px]"
-                  >
-                    Lock in liquid-mirror depth and effortless wash maintenance with aerospace-grade 9H SiO2 nano-ceramic protection. Before coating, we perform multi-stage machine paint correction to remove swirls, haze, and micro-marring for maximum optical clarity.
-                  </p>
-
-                  <p
-                    data-gsap="service-stage-copy"
-                    className="mt-3 text-[13.5px] sm:text-[14px] leading-[1.65] text-[#3A3734] max-w-[410px]"
-                  >
-                    Once chemically bonded to your paint, vinyl wrap, PPF, glass, and wheel barrels, our ceramic shield creates an ultra-slick hydrophobic barrier that forces water, mud, road salt, and bird droppings to bead and sheet straight off while guarding against UV oxidation.
-                  </p>
-
-                  {/* Horizontal 3-Column Icon Row */}
-                  <div className="mt-8 pt-6 border-t border-[#141412]/20 grid grid-cols-3 divide-x divide-[#141412]/20 max-w-[360px]">
-                    {/* Hydrophobic Protection */}
-                    <div data-gsap="service-stage-item" className="pr-3 flex flex-col items-center text-center">
-                      <svg className="w-6 h-6 text-[#141412] mb-1.5" viewBox="0 0 28 28" fill="none" stroke="currentColor" strokeWidth="1.6">
+                    {/* Scratch Resistant */}
+                    <div data-gsap="service-stage-item" className="flex flex-col items-center text-center">
+                      <svg className="w-7 h-7 text-[#141412] mb-1.5 shrink-0" viewBox="0 0 28 28" fill="none" stroke="currentColor" strokeWidth="1.6">
                         <path d="M14 3 5 7v7c0 6.2 3.8 11.6 9 13 5.2-1.4 9-6.8 9-13V7l-9-4Z" strokeLinejoin="round" />
                         <path d="m10 14.5 2.7 2.7L18.5 11" strokeLinecap="round" strokeLinejoin="round" />
                       </svg>
-                      <div className="text-[10.5px] font-bold leading-[1.25] text-[#1E1D1B]">
-                        <div>Hydrophobic</div>
-                        <div>Protection</div>
-                      </div>
+                      <span className="text-[11px] font-bold leading-[1.25] text-[#1E1D1B]">
+                        Scratch Resistant
+                      </span>
                     </div>
 
-                    {/* Deep Gloss Finish */}
-                    <div data-gsap="service-stage-item" className="px-3 flex flex-col items-center text-center">
-                      <svg className="w-6 h-6 text-[#141412] mb-1.5" viewBox="0 0 28 28" fill="none" stroke="currentColor" strokeWidth="1.6">
-                        <path d="M14 4 16 10l6 2-6 2-2 6-2-6-6-2 6-2 2-6ZM21 17l1 3 3 1-3 1-1 3-1-3-3-1 3-1 1-3Z" strokeLinejoin="round" />
+                    {/* Premium Finish */}
+                    <div data-gsap="service-stage-item" className="flex flex-col items-center text-center">
+                      <svg className="w-7 h-7 text-[#141412] mb-1.5 shrink-0" viewBox="0 0 28 28" fill="none" stroke="currentColor" strokeWidth="1.6">
+                        <path d="m14 4 3.1 6.3 6.9 1-5 4.9 1.2 6.8-6.2-3.3-6.2 3.3 1.2-6.8-5-4.9 6.9-1L14 4Z" strokeLinejoin="round" />
                       </svg>
-                      <div className="text-[10.5px] font-bold leading-[1.25] text-[#1E1D1B]">
-                        <div>Deep Gloss</div>
-                        <div>Finish</div>
-                      </div>
-                    </div>
-
-                    {/* Longer Lifespan */}
-                    <div data-gsap="service-stage-item" className="pl-3 flex flex-col items-center text-center">
-                      <svg className="w-6 h-6 text-[#141412] mb-1.5" viewBox="0 0 28 28" fill="none" stroke="currentColor" strokeWidth="1.6">
-                        <path d="M8 4h12M8 24h12M9 4v4c0 2.8 2.2 5 5 5s5-2.2 5-5V4M9 24v-4c0-2.8 2.2-5 5-5s5 2.2 5 5v4" strokeLinecap="round" strokeLinejoin="round" />
-                      </svg>
-                      <div className="text-[10.5px] font-bold leading-[1.25] text-[#1E1D1B]">
-                        <div>Longer Lifespan</div>
-                      </div>
+                      <span className="text-[11px] font-bold leading-[1.25] text-[#1E1D1B]">
+                        Premium Finish
+                      </span>
                     </div>
                   </div>
                 </div>
+              </div>
+            </div>
+          </section>
 
-                {/* Flush-Right & Flush-Bottom 4K Ceramic Coating Bottle & Car Hood Visual */}
-                <div
-                  data-gsap="service-stage-visual"
-                  className="lg:col-span-8 relative flex justify-end items-end overflow-hidden"
-                >
-                  <img
-                    src="/src/assets/images/exact_4k_service_05_ceramic_bottle_1796709984020.jpg"
-                    alt="4K gloss-black Ceramic Coating bottle with water splash and hydrophobic water-beaded sports car hood"
-                    referrerPolicy="no-referrer"
-                    className="w-full h-auto lg:max-h-[44vw] object-contain object-right-bottom blend-white service-05-mask select-none block"
+          {/* ---------------------------------------------------------------
+              SERVICE 05: CERAMIC COATING. (Pinned Scroll Showcase)
+             --------------------------------------------------------------- */}
+          <section
+            data-gsap="pinned-service"
+            data-visual-side="right"
+            className="relative w-full pt-28 sm:pt-36 pb-8 lg:pt-14 lg:pb-0 overflow-hidden bg-white"
+          >
+            <div className="grid grid-cols-1 lg:grid-cols-12 items-end gap-6 lg:gap-0">
+              {/* Left Heading, Body & 3-Column Bottom Icon Row */}
+              <div className="order-1 lg:col-span-5 px-4 sm:px-8 lg:pl-[5vw] lg:pr-4 pb-2 lg:pb-16 relative z-10">
+                <div className="bg-white/90 backdrop-blur-md rounded-2xl p-5 sm:p-7 border border-[#141412]/10 shadow-[0_14px_38px_rgba(0,0,0,0.12)] lg:bg-transparent lg:backdrop-blur-none lg:rounded-none lg:p-0 lg:border-0 lg:shadow-none">
+                <div className="flex items-center gap-3 mb-2">
+                  <span
+                    data-gsap="service-stage-num"
+                    className="text-[15px] font-extrabold text-[#141412] tabular-nums inline-block"
+                  >
+                    05.
+                  </span>
+                  <span
+                    data-gsap="service-stage-rule"
+                    className="w-14 h-[1px] bg-[#141412]/25 inline-block"
                   />
                 </div>
-              </div>
-            </section>
 
-            {/* ---------------------------------------------------------------
-                BOTTOM 4K CTA BANNER: "LET'S TRANSFORM YOUR RIDE."
-                Copied in 4K from image_e24d8d48.png
-               --------------------------------------------------------------- */}
-            <section
-              data-gsap="section-reveal"
-              className="relative w-full bg-[#090A09] text-white overflow-hidden border-t border-white/10 min-h-[260px] sm:min-h-[300px] lg:min-h-[clamp(280px,23vw,380px)] flex items-center"
-            >
-              {/* Top-Left Diagonal Neon Lime Slash Lines */}
-              <div
-                className="absolute top-0 left-0 w-24 h-36 pointer-events-none select-none z-10 overflow-hidden"
-                aria-hidden="true"
-              >
-                <div data-gsap="cta-slash" className="absolute -top-6 left-5 w-[3px] h-36 bg-[#9AD519] rotate-[24deg]" />
-                <div data-gsap="cta-slash" className="absolute -top-6 left-11 w-[2px] h-36 bg-[#9AD519]/45 rotate-[24deg]" />
-              </div>
-
-              {/* Right-Side 4K Gloss-Black Sports Car Headlight & Front Grille Visual */}
-              <div
-                data-gsap="media-reveal"
-                data-reveal-dir="right"
-                className="absolute inset-y-0 right-0 w-full lg:w-[74%] pointer-events-none select-none z-0"
-              >
-                <img
-                  src="/src/assets/images/services_bottom_cta_headlight_4k_1796800667494.jpg"
-                  alt="4K dark studio close-up of gloss-black sports car front grille and glowing white LED headlight"
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full object-cover object-right select-none block"
-                />
-                <div
-                  className="absolute inset-0 bg-gradient-to-r from-[#090A09] via-[#090A09]/85 lg:via-[#090A09]/45 to-transparent"
-                  aria-hidden="true"
-                />
-              </div>
-
-              {/* Left Content Column */}
-              <div className="relative z-10 w-full px-6 sm:px-10 lg:px-[7vw] py-12 sm:py-14">
-                <div className="max-w-[540px]">
-                  <h2 className="text-[24px] sm:text-[30px] lg:text-[34px] font-extrabold tracking-[0.26em] leading-[1.25] text-white uppercase">
-                    <span className="block overflow-hidden">
-                      <span data-gsap="mask-line" className="block">
-                        LET&apos;S TRANSFORM
-                      </span>
+                <h2 className="font-display text-[44px] sm:text-[62px] lg:text-[66px] xl:text-[80px] leading-[0.87] tracking-[-0.01em] text-[#141412] uppercase">
+                  <span className="block overflow-hidden">
+                    <span data-gsap="service-stage-line" className="block">
+                      CERAMIC
                     </span>
-                    <span className="block overflow-hidden">
-                      <span data-gsap="mask-line" className="inline-flex items-center gap-2">
-                        <span>YOUR RIDE</span>
-                        <span className="w-2.5 h-2.5 rounded-full bg-[#9AD519] inline-block shrink-0" />
-                      </span>
+                  </span>
+                  <span className="block overflow-hidden">
+                    <span data-gsap="service-stage-line" className="block">
+                      COATING<span className="text-[#9AD519]">.</span>
                     </span>
-                  </h2>
+                  </span>
+                </h2>
 
-                  <p data-gsap="para" className="mt-3 text-[14px] sm:text-[15.5px] text-white/80 font-medium">
-                    Get in touch today for a free quote.
-                  </p>
+                <p
+                  data-gsap="service-stage-copy"
+                  className="mt-3.5 text-[12px] sm:text-[13px] font-bold tracking-[0.07em] leading-[1.5] text-[#282624] uppercase max-w-[380px]"
+                >
+                  ULTIMATE PROTECTION &amp; LONG-LASTING SHINE.
+                </p>
 
-                  <div data-gsap="para" className="mt-6">
-                    <motion.button
-                      type="button"
-                      whileHover={{ scale: 1.03, x: 3 }}
-                      whileTap={{ scale: 0.96 }}
-                      onClick={() => handleNavigate('Contact')}
-                      className="group bg-[#9AD519] hover:bg-[#a9e822] text-[#090A09] font-extrabold text-[11.5px] tracking-[0.14em] uppercase px-8 py-3.5 inline-flex items-center gap-3 cursor-pointer transition-colors"
-                      style={{ clipPath: 'polygon(8% 0%, 100% 0%, 92% 100%, 0% 100%)' }}
-                    >
-                      <span>CONTACT US</span>
-                      <ArrowRight className="w-4 h-4 stroke-[2.2] transition-transform duration-200 group-hover:translate-x-1" />
-                    </motion.button>
+                <p
+                  data-gsap="service-stage-copy"
+                  className="mt-3.5 text-[13.5px] sm:text-[14px] leading-[1.65] text-[#3A3734] max-w-[460px]"
+                >
+                  Lock in liquid-mirror depth and effortless wash maintenance with aerospace-grade 9H SiO2 nano-ceramic protection. Before coating, we perform multi-stage machine paint correction to remove swirls, haze, and micro-marring.
+                </p>
+
+                <p
+                  data-gsap="service-stage-copy"
+                  className="mt-3 text-[13.5px] sm:text-[14px] leading-[1.65] text-[#3A3734] max-w-[460px]"
+                >
+                  Chemically bonded to paint, vinyl wrap, PPF, glass, and wheel barrels, our ceramic shield creates an ultra-slick hydrophobic barrier that forces water, mud, and road salt to sheet straight off while guarding against UV oxidation.
+                </p>
+
+                {/* Horizontal 3-Column Icon Row */}
+                <div className="mt-7 pt-6 border-t border-[#141412]/20 grid grid-cols-3 divide-x divide-[#141412]/20 max-w-[380px]">
+                  {/* Hydrophobic Protection */}
+                  <div data-gsap="service-stage-item" className="pr-2 sm:pr-3 flex flex-col items-center text-center">
+                    <svg className="w-6 h-6 text-[#141412] mb-1.5 shrink-0" viewBox="0 0 28 28" fill="none" stroke="currentColor" strokeWidth="1.6">
+                      <path d="M14 3 5 7v7c0 6.2 3.8 11.6 9 13 5.2-1.4 9-6.8 9-13V7l-9-4Z" strokeLinejoin="round" />
+                      <path d="m10 14.5 2.7 2.7L18.5 11" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                    <div className="text-[10.5px] font-bold leading-[1.25] text-[#1E1D1B]">
+                      <div>Hydrophobic</div>
+                      <div>Protection</div>
+                    </div>
+                  </div>
+
+                  {/* Deep Gloss Finish */}
+                  <div data-gsap="service-stage-item" className="px-2 sm:px-3 flex flex-col items-center text-center">
+                    <svg className="w-6 h-6 text-[#141412] mb-1.5 shrink-0" viewBox="0 0 28 28" fill="none" stroke="currentColor" strokeWidth="1.6">
+                      <path d="M14 4 16 10l6 2-6 2-2 6-2-6-6-2 6-2 2-6ZM21 17l1 3 3 1-3 1-1 3-1-3-3-1 3-1 1-3Z" strokeLinejoin="round" />
+                    </svg>
+                    <div className="text-[10.5px] font-bold leading-[1.25] text-[#1E1D1B]">
+                      <div>Deep Gloss</div>
+                      <div>Finish</div>
+                    </div>
+                  </div>
+
+                  {/* Longer Lifespan */}
+                  <div data-gsap="service-stage-item" className="pl-2 sm:pl-3 flex flex-col items-center text-center">
+                    <svg className="w-6 h-6 text-[#141412] mb-1.5 shrink-0" viewBox="0 0 28 28" fill="none" stroke="currentColor" strokeWidth="1.6">
+                      <path d="M8 4h12M8 24h12M9 4v4c0 2.8 2.2 5 5 5s5-2.2 5-5V4M9 24v-4c0-2.8 2.2-5 5-5s5 2.2 5 5v4" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                    <div className="text-[10.5px] font-bold leading-[1.25] text-[#1E1D1B]">
+                      <div>Longer</div>
+                      <div>Lifespan</div>
+                    </div>
                   </div>
                 </div>
+                </div>
               </div>
-            </section>
+
+              {/* Flush-Right & Flush-Bottom 4K Ceramic Coating Bottle & Car Hood Visual (background on mobile, 7 cols right on desktop) */}
+              <div
+                data-gsap="service-stage-visual"
+                className="absolute inset-0 z-0 pointer-events-none lg:pointer-events-auto lg:inset-auto lg:order-2 lg:col-span-7 lg:relative flex justify-end items-end overflow-hidden"
+              >
+                <img
+                  src={cachedSrc('/src/assets/images/exact_4k_service_05_ceramic_bottle_1796709984020.jpg')}
+                  alt="4K gloss-black Ceramic Coating bottle with water splash and hydrophobic water-beaded sports car hood"
+                  loading="eager"
+                  decoding="async"
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full lg:h-auto lg:max-h-[42vw] object-cover object-[64%_62%] lg:object-contain lg:object-right-bottom blend-white service-05-mask select-none block"
+                />
+              </div>
+              <div
+                aria-hidden="true"
+                className="lg:hidden absolute inset-0 z-[1] bg-gradient-to-t from-white/65 via-transparent to-transparent pointer-events-none"
+              />
+            </div>
+          </section>
+
+          {/* ---------------------------------------------------------------
+              BOTTOM 4K CTA BANNER: "LET'S TRANSFORM YOUR RIDE."
+             --------------------------------------------------------------- */}
+          <section
+            data-gsap="section-reveal"
+            className="relative w-full bg-[#090A09] text-white overflow-hidden border-t border-white/10 min-h-[250px] sm:min-h-[300px] lg:min-h-[clamp(280px,23vw,380px)] flex items-center"
+          >
+            {/* Top-Left Diagonal Neon Lime Slash Lines */}
+            <div
+              className="absolute top-0 left-0 w-24 h-36 pointer-events-none select-none z-10 overflow-hidden"
+              aria-hidden="true"
+            >
+              <div data-gsap="cta-slash" className="absolute -top-6 left-5 w-[3px] h-36 bg-[#9AD519] rotate-[24deg]" />
+              <div data-gsap="cta-slash" className="absolute -top-6 left-11 w-[2px] h-36 bg-[#9AD519]/45 rotate-[24deg]" />
+            </div>
+
+            {/* Right-Side 4K Gloss-Black Sports Car Headlight & Front Grille Visual */}
+            <div
+              data-gsap="media-reveal"
+              data-reveal-dir="right"
+              className="absolute inset-y-0 right-0 w-full lg:w-[74%] pointer-events-none select-none z-0"
+            >
+              <img
+                src={cachedSrc('/src/assets/images/services_bottom_cta_headlight_4k_1796800667494.jpg')}
+                alt="4K dark studio close-up of gloss-black sports car front grille and glowing white LED headlight"
+                loading="eager"
+                decoding="async"
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover object-right select-none block"
+              />
+              <div
+                className="absolute inset-0 bg-gradient-to-r from-[#090A09] via-[#090A09]/85 lg:via-[#090A09]/45 to-transparent"
+                aria-hidden="true"
+              />
+            </div>
+
+            {/* Left Content Column */}
+            <div className="relative z-10 w-full px-5 sm:px-10 lg:px-[7vw] py-12 sm:py-14">
+              <div className="max-w-[540px]">
+                <h2 className="text-[20px] sm:text-[30px] lg:text-[34px] font-extrabold tracking-[0.14em] sm:tracking-[0.26em] leading-[1.25] text-white uppercase">
+                  <span className="block overflow-hidden">
+                    <span data-gsap="mask-line" className="block">
+                      LET&apos;S TRANSFORM
+                    </span>
+                  </span>
+                  <span className="block overflow-hidden">
+                    <span data-gsap="mask-line" className="inline-flex items-center gap-2">
+                      <span>YOUR RIDE</span>
+                      <span className="w-2.5 h-2.5 rounded-full bg-[#9AD519] inline-block shrink-0" />
+                    </span>
+                  </span>
+                </h2>
+
+                <p data-gsap="para" className="mt-3 text-[13.5px] sm:text-[15.5px] text-white/80 font-medium">
+                  Get in touch today for a free quote.
+                </p>
+
+                <div data-gsap="para" className="mt-6">
+                  <motion.button
+                    type="button"
+                    whileHover={{ scale: 1.03, x: 3 }}
+                    whileTap={{ scale: 0.96 }}
+                    onClick={() => handleNavigate('Contact')}
+                    className="group bg-[#9AD519] hover:bg-[#a9e822] text-[#090A09] font-extrabold text-[11.5px] tracking-[0.14em] uppercase px-8 py-3.5 inline-flex items-center gap-3 cursor-pointer transition-colors"
+                    style={{ clipPath: 'polygon(8% 0%, 100% 0%, 92% 100%, 0% 100%)' }}
+                  >
+                    <span>CONTACT US</span>
+                    <ArrowRight className="w-4 h-4 stroke-[2.2] transition-transform duration-200 group-hover:translate-x-1" />
+                  </motion.button>
+                </div>
+              </div>
+            </div>
+          </section>
         </div>
       ) : currentPage === 'gallery' ? (
         /* ===================================================================
@@ -1241,18 +1368,33 @@ export default function App() {
           {/* ---------------------------------------------------------------
               SECTION 1: GALLERY HERO ("PROJECTS WE'RE PROUD OF.") — FULL SCREEN 100% OPACITY VIDEO
              --------------------------------------------------------------- */}
-          <section className="relative w-full overflow-hidden bg-[#090A09] min-h-[540px] sm:min-h-[600px] lg:min-h-[clamp(560px,42vw,780px)] flex flex-col justify-between">
-            {/* Full-Screen 1080p Studio Video at 100% Opacity */}
+          <HeroMouseStage className="relative w-full overflow-hidden bg-[#090A09] min-h-[78svh] sm:min-h-[600px] lg:min-h-[clamp(560px,42vw,780px)] flex flex-col justify-between">
+            {/* Full-Screen 1080p Studio Video at 100% Opacity with Mouse Camera Drift */}
             <div className="absolute inset-0 w-full h-full pointer-events-none select-none z-0 overflow-hidden">
-              <video
-                data-gsap="hero-video"
-                src="/assets/aistudio/Technicians_installing_car_prote__ed0b6f79_1080p_1321d821.mp4"
-                autoPlay
-                loop
-                muted
-                playsInline
-                className="w-full h-full object-cover object-center opacity-100 select-none block"
-              />
+              <div
+                data-mouse-depth="-38"
+                data-mouse-depth-y="-26"
+                data-mouse-scale="1.10"
+                data-mouse-tilt="1.6"
+                className="w-full h-full"
+              >
+                <video
+                  ref={heroVideoRef}
+                  data-gsap="hero-video"
+                  src={cachedVideoSrc(HERO_VIDEO_BY_PAGE.gallery)}
+                  autoPlay
+                  loop
+                  muted
+                  playsInline
+                  preload="auto"
+                  onLoadedData={markHeroVideoReady}
+                  onCanPlay={markHeroVideoReady}
+                  onPlaying={markHeroVideoReady}
+                  className={`w-full h-full object-cover object-center transition-opacity duration-300 select-none block ${
+                    heroVideoReady ? 'opacity-100' : 'opacity-0'
+                  }`}
+                />
+              </div>
             </div>
 
             {/* Spacer matching global CinematicNavbar height */}
@@ -1261,38 +1403,44 @@ export default function App() {
             {/* Gallery Hero Left Content Column over Full-Screen Video */}
             <div
               data-gsap="hero-content"
-              className="relative z-10 w-full px-6 sm:px-10 lg:px-[5vw] pt-10 sm:pt-12 pb-14 lg:pb-20 my-auto"
+              className="relative z-10 w-full px-5 sm:px-10 lg:px-[5vw] pt-10 sm:pt-12 pb-12 sm:pb-14 lg:pb-20 my-auto"
             >
-              <div className="lg:w-[46%] xl:w-[44%]">
+              <div
+                data-mouse-depth="22"
+                data-mouse-depth-y="14"
+                data-mouse-tilt="-1.4"
+                className="lg:w-[46%] xl:w-[44%]"
+              >
                 <motion.div
                   initial={{ x: -16, opacity: 0 }}
-                  animate={{ x: 0, opacity: 1 }}
-                  transition={{ duration: 0.52, delay: 0.16, ease: AUTO_EASE }}
+                  animate={heroTextReady ? { x: 0, opacity: 1 } : { x: -16, opacity: 0 }}
+                  transition={{ duration: 0.52, delay: heroTextReady ? 0.08 : 0, ease: AUTO_EASE }}
                   className="flex items-center gap-2.5 mb-2.5"
                 >
                   <motion.span
                     initial={{ scale: 0 }}
-                    animate={{ scale: 1 }}
-                    transition={{ duration: 0.4, delay: 0.12, ease: AUTO_EASE }}
+                    animate={heroTextReady ? { scale: 1 } : { scale: 0 }}
+                    transition={{ duration: 0.4, delay: heroTextReady ? 0.04 : 0, ease: AUTO_EASE }}
                     className="w-2.5 h-2.5 bg-[#9AD519] inline-block shrink-0 shadow-[0_0_10px_rgba(154,213,25,0.6)]"
                   />
-                  <span className="text-[12px] sm:text-[13px] font-extrabold tracking-[0.22em] text-[#9AD519] uppercase drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)]">
+                  <span className="text-[12px] sm:text-[13px] font-extrabold tracking-[0.22em] text-[#9AD519] uppercase [text-shadow:0_2px_8px_rgba(0,0,0,0.85)]">
                     OUR WORK
                   </span>
                 </motion.div>
 
                 <MaskedLineReveal
                   as="h1"
-                  delay={0.22}
+                  ready={heroTextReady}
+                  delay={0.14}
                   stagger={0.11}
-                  className="font-display text-[68px] sm:text-[88px] lg:text-[102px] xl:text-[116px] leading-[0.86] tracking-[-0.015em] text-white uppercase drop-shadow-[0_6px_24px_rgba(0,0,0,0.85)]"
+                  className="font-display text-[46px] sm:text-[84px] lg:text-[102px] xl:text-[116px] leading-[0.86] tracking-[-0.015em] text-white uppercase [text-shadow:0_4px_18px_rgba(0,0,0,0.85)]"
                   lines={[
                     { content: 'PROJECTS' },
                     {
                       content: (
                         <span className="inline-flex items-baseline">
                           <span>WE&apos;RE PROUD OF</span>
-                          <span className="w-3.5 h-3.5 bg-[#9AD519] inline-block ml-1.5 shrink-0" />
+                          <span className="w-3 h-3 sm:w-3.5 sm:h-3.5 bg-[#9AD519] inline-block ml-1.5 shrink-0" />
                         </span>
                       ),
                     },
@@ -1301,39 +1449,40 @@ export default function App() {
 
                 <WordStaggerReveal
                   text="A GLIMPSE OF OUR LATEST WRAPS, PPF AND CUSTOM DESIGNS."
-                  delay={0.44}
+                  ready={heroTextReady}
+                  delay={0.36}
                   stagger={0.032}
-                  className="mt-4 text-[12px] sm:text-[13px] font-bold tracking-[0.22em] leading-[1.6] text-white/95 uppercase max-w-[390px] drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)]"
+                  className="mt-4 text-[11.5px] sm:text-[13px] font-bold tracking-[0.18em] sm:tracking-[0.22em] leading-[1.6] text-white/95 uppercase max-w-[390px] [text-shadow:0_2px_10px_rgba(0,0,0,0.9)]"
                 />
 
                 <motion.button
                   type="button"
                   initial={{ y: 16, opacity: 0 }}
-                  animate={{ y: 0, opacity: 1 }}
-                  transition={{ duration: 0.55, delay: 0.62, ease: AUTO_EASE }}
+                  animate={heroTextReady ? { y: 0, opacity: 1 } : { y: 16, opacity: 0 }}
+                  transition={{ duration: 0.55, delay: heroTextReady ? 0.54 : 0, ease: AUTO_EASE }}
                   whileHover={{ x: 4 }}
                   whileTap={{ scale: 0.96 }}
                   onClick={() => scrollTo('#gallery-page-grid')}
-                  className="mt-7 inline-flex items-center gap-3.5 group cursor-pointer whitespace-nowrap shrink-0 w-fit"
+                  className="mt-6 sm:mt-7 inline-flex items-center gap-3.5 group cursor-pointer whitespace-nowrap shrink-0 w-fit"
                 >
-                  <span className="w-9 h-9 rounded-full border border-white/75 bg-black/45 group-hover:border-[#9AD519] group-hover:bg-[#9AD519] group-hover:text-[#111211] text-white flex items-center justify-center transition-colors backdrop-blur-xs">
+                  <span className="w-9 h-9 rounded-full border border-white/75 bg-black/55 group-hover:border-[#9AD519] group-hover:bg-[#9AD519] group-hover:text-[#111211] text-white flex items-center justify-center transition-colors">
                     <ArrowRight className="w-4 h-4 stroke-[1.8] transition-transform duration-200 group-hover:translate-x-0.5" />
                   </span>
-                  <span className="text-[11px] font-extrabold tracking-[0.16em] text-white uppercase drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)]">
+                  <span className="text-[11px] font-extrabold tracking-[0.16em] text-white uppercase [text-shadow:0_2px_8px_rgba(0,0,0,0.85)]">
                     EXPLORE OUR WORK
                   </span>
                 </motion.button>
               </div>
             </div>
-          </section>
+          </HeroMouseStage>
 
           {/* ---------------------------------------------------------------
               SECTION 2: CATEGORY FILTER BAR + 6-CARD 4K SHOWCASE GRID
              --------------------------------------------------------------- */}
           <section id="gallery-page-grid" className="relative w-full bg-white">
-            {/* Category Filter Bar with Shared Animated Active Indicator */}
-            <div className="w-full bg-[#F3F3F3] border-y border-[#141412]/12 px-6 sm:px-10 lg:px-[5vw] py-3">
-              <div className="flex items-center flex-wrap gap-3 sm:gap-5">
+            {/* Category Filter Bar with Shared Animated Active Indicator (all categories visible on mobile) */}
+            <div className="w-full bg-[#F3F3F3] border-y border-[#141412]/12 px-3 sm:px-10 lg:px-[5vw] py-3">
+              <div className="flex flex-wrap items-center justify-center sm:justify-start gap-x-1.5 gap-y-2 sm:gap-4">
                 {[
                   'ALL',
                   'WRAPS',
@@ -1350,7 +1499,7 @@ export default function App() {
                         whileHover={{ y: -1 }}
                         whileTap={{ scale: 0.96 }}
                         onClick={() => setGalleryCategory(cat)}
-                        className={`relative text-[11px] font-bold tracking-[0.15em] uppercase transition-colors cursor-pointer px-5 sm:px-6 py-2.5 ${
+                        className={`relative whitespace-nowrap shrink-0 text-[10px] sm:text-[11px] font-bold tracking-[0.11em] sm:tracking-[0.15em] uppercase transition-colors cursor-pointer px-3 sm:px-6 py-2 sm:py-2.5 ${
                           isActive
                             ? 'text-white'
                             : 'text-[#282624] hover:text-[#141412]'
@@ -1367,7 +1516,7 @@ export default function App() {
                         <span className="relative z-10">{cat}</span>
                       </motion.button>
                       {idx < arr.length - 1 && (
-                        <span className="text-[#141412]/25 font-light select-none text-[16px]">
+                        <span className="hidden sm:inline text-[#141412]/25 font-light select-none text-[16px] shrink-0">
                           /
                         </span>
                       )}
@@ -1412,8 +1561,10 @@ export default function App() {
                           className="w-full h-full overflow-hidden"
                         >
                           <img
-                            src={project.image4k}
+                            src={cachedSrc(project.image4k)}
                             alt={`${project.title} - ${project.subtitle}`}
+                            loading="eager"
+                            decoding="async"
                             referrerPolicy="no-referrer"
                             className="w-full h-full object-cover object-center group-hover:scale-108 transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] block"
                           />
@@ -1427,7 +1578,7 @@ export default function App() {
 
                         {/* Centered Circular Play Button */}
                         <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                          <span className="w-12 h-12 rounded-full bg-black/55 border border-white/80 group-hover:bg-[#9AD519] group-hover:border-[#9AD519] group-hover:text-[#0A0B0A] group-hover:scale-110 text-white flex items-center justify-center transition-all duration-300 shadow-lg backdrop-blur-xs">
+                          <span className="w-12 h-12 rounded-full bg-black/60 border border-white/80 group-hover:bg-[#9AD519] group-hover:border-[#9AD519] group-hover:text-[#0A0B0A] group-hover:scale-110 text-white flex items-center justify-center transition-all duration-300 shadow-lg">
                             <Play className="w-4 h-4 fill-current ml-0.5" />
                           </span>
                         </div>
@@ -1468,9 +1619,9 @@ export default function App() {
              --------------------------------------------------------------- */}
           <section
             data-gsap="section-reveal"
-            className="relative w-full bg-white px-6 sm:px-10 lg:px-[5vw] py-10 sm:py-14 lg:py-16 overflow-hidden"
+            className="relative w-full bg-white px-5 sm:px-10 lg:px-[5vw] py-10 sm:py-14 lg:py-16 overflow-hidden"
           >
-            <div className="grid grid-cols-1 lg:grid-cols-12 items-center gap-10 lg:gap-8">
+            <div className="grid grid-cols-1 lg:grid-cols-12 items-center gap-8 sm:gap-10 lg:gap-8">
               {/* Left Column: Heading, Stats & GET A QUOTE Button */}
               <div className="lg:col-span-5 z-10">
                 <div data-gsap="eyebrow" className="flex items-center gap-2.5 mb-2.5">
@@ -1480,7 +1631,7 @@ export default function App() {
                   </span>
                 </div>
 
-                <h2 className="font-display text-[64px] sm:text-[78px] xl:text-[90px] leading-[0.86] tracking-[-0.01em] text-[#141412] uppercase">
+                <h2 className="font-display text-[44px] sm:text-[74px] xl:text-[90px] leading-[0.86] tracking-[-0.01em] text-[#141412] uppercase">
                   <span className="block overflow-hidden">
                     <span data-gsap="mask-line" className="block">
                       QUALITY
@@ -1489,55 +1640,55 @@ export default function App() {
                   <span className="block overflow-hidden">
                     <span data-gsap="mask-line" className="inline-flex items-baseline">
                       <span>IN EVERY DETAIL</span>
-                      <span className="w-3 h-3 bg-[#9AD519] inline-block ml-1.5 shrink-0" />
+                      <span className="w-2.5 h-2.5 sm:w-3 sm:h-3 bg-[#9AD519] inline-block ml-1.5 shrink-0" />
                     </span>
                   </span>
                 </h2>
 
                 {/* 3-Column Animated Count-Up Numbers Strip */}
-                <div className="mt-7 grid grid-cols-3 divide-x divide-[#141412]/20 max-w-[430px]">
-                  <div data-gsap="para" className="pr-4 sm:pr-6">
+                <div className="mt-6 sm:mt-7 grid grid-cols-3 divide-x divide-[#141412]/20 max-w-[430px]">
+                  <div data-gsap="para" className="pr-3 sm:pr-6">
                     <div
                       data-gsap="count-up"
                       data-target="500"
                       data-suffix="+"
-                      className="font-display text-[42px] sm:text-[50px] leading-none text-[#141412] tabular-nums"
+                      className="font-display text-[32px] sm:text-[46px] lg:text-[50px] leading-none text-[#141412] tabular-nums"
                     >
                       500+
                     </div>
-                    <div className="mt-1.5 text-[9.5px] sm:text-[10px] font-bold tracking-[0.14em] leading-[1.35] text-[#3A3734] uppercase">
+                    <div className="mt-1.5 text-[8.5px] sm:text-[10px] font-bold tracking-[0.1em] sm:tracking-[0.14em] leading-[1.35] text-[#3A3734] uppercase">
                       PROJECTS
                       <br />
                       COMPLETED
                     </div>
                   </div>
 
-                  <div data-gsap="para" className="px-4 sm:px-6">
+                  <div data-gsap="para" className="px-3 sm:px-6">
                     <div
                       data-gsap="count-up"
                       data-target="100"
                       data-suffix="%"
-                      className="font-display text-[42px] sm:text-[50px] leading-none text-[#141412] tabular-nums"
+                      className="font-display text-[32px] sm:text-[46px] lg:text-[50px] leading-none text-[#141412] tabular-nums"
                     >
                       100%
                     </div>
-                    <div className="mt-1.5 text-[9.5px] sm:text-[10px] font-bold tracking-[0.14em] leading-[1.35] text-[#3A3734] uppercase">
+                    <div className="mt-1.5 text-[8.5px] sm:text-[10px] font-bold tracking-[0.1em] sm:tracking-[0.14em] leading-[1.35] text-[#3A3734] uppercase">
                       CLIENT
                       <br />
                       SATISFACTION
                     </div>
                   </div>
 
-                  <div data-gsap="para" className="pl-4 sm:pl-6">
+                  <div data-gsap="para" className="pl-3 sm:pl-6">
                     <div
                       data-gsap="count-up"
                       data-target="5"
                       data-suffix="+"
-                      className="font-display text-[42px] sm:text-[50px] leading-none text-[#141412] tabular-nums"
+                      className="font-display text-[32px] sm:text-[46px] lg:text-[50px] leading-none text-[#141412] tabular-nums"
                     >
                       5+
                     </div>
-                    <div className="mt-1.5 text-[9.5px] sm:text-[10px] font-bold tracking-[0.14em] leading-[1.35] text-[#3A3734] uppercase">
+                    <div className="mt-1.5 text-[8.5px] sm:text-[10px] font-bold tracking-[0.1em] sm:tracking-[0.14em] leading-[1.35] text-[#3A3734] uppercase">
                       YEARS OF
                       <br />
                       EXPERIENCE
@@ -1545,7 +1696,7 @@ export default function App() {
                   </div>
                 </div>
 
-                <div data-gsap="para" className="mt-8">
+                <div data-gsap="para" className="hidden md:block mt-7 sm:mt-8">
                   <motion.button
                     type="button"
                     whileHover={{ scale: 1.03, x: 3 }}
@@ -1559,7 +1710,7 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Right Column: Slanted 4K Supercar Showreel Frame */}
+              {/* Right Column: Slanted 4K Supercar Showreel Frame (unclipped on mobile) */}
               <div className="lg:col-span-7 relative">
                 {/* Architectural Lime Corner Squares with Opposing Parallax */}
                 <span
@@ -1575,8 +1726,7 @@ export default function App() {
 
                 <div
                   onClick={() => setVideoModalOpen(true)}
-                  className="group relative aspect-[16/9] w-full overflow-hidden bg-[#0A0B0A] cursor-pointer shadow-[0_20px_45px_rgba(0,0,0,0.18)]"
-                  style={{ clipPath: 'polygon(9% 0%, 100% 0%, 91% 100%, 0% 100%)' }}
+                  className="gallery-slant-frame group relative aspect-[16/9] w-full overflow-hidden bg-[#0A0B0A] cursor-pointer shadow-[0_20px_45px_rgba(0,0,0,0.18)]"
                 >
                   <div
                     data-gsap="media-reveal"
@@ -1586,8 +1736,10 @@ export default function App() {
                     <img
                       data-gsap="parallax-media"
                       data-parallax-speed="24"
-                      src="/src/assets/images/gallery_showreel_supercar_4k_1796800674943.jpg"
+                      src={cachedSrc('/src/assets/images/gallery_showreel_supercar_4k_1796800674943.jpg')}
                       alt="4K satin black and neon lime-green supercar showreel in dark studio bay"
+                      loading="eager"
+                      decoding="async"
                       referrerPolicy="no-referrer"
                       className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-500 block"
                     />
@@ -1596,18 +1748,18 @@ export default function App() {
 
                   {/* Center Play Button */}
                   <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                    <span className="w-14 h-14 rounded-full bg-black/55 border border-white/80 group-hover:bg-[#9AD519] group-hover:border-[#9AD519] group-hover:text-[#0A0B0A] group-hover:scale-110 text-white flex items-center justify-center transition-all duration-300 backdrop-blur-xs">
+                    <span className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-black/60 border border-white/80 group-hover:bg-[#9AD519] group-hover:border-[#9AD519] group-hover:text-[#0A0B0A] group-hover:scale-110 text-white flex items-center justify-center transition-all duration-300">
                       <Play className="w-5 h-5 fill-current ml-0.5" />
                     </span>
                   </div>
 
                   {/* Bottom WATCH OUR SHOWREEL Label */}
-                  <div className="absolute bottom-5 inset-x-0 flex items-center justify-center pointer-events-none">
-                    <div className="inline-flex items-center gap-2.5 px-4 py-1.5 bg-black/60 border border-white/20 backdrop-blur-xs">
+                  <div className="absolute bottom-3.5 sm:bottom-5 inset-x-0 flex items-center justify-center pointer-events-none">
+                    <div className="inline-flex items-center gap-2 sm:gap-2.5 px-3.5 sm:px-4 py-1.5 bg-black/70 border border-white/20">
                       <span className="w-5 h-5 rounded-full border border-white/70 flex items-center justify-center">
                         <Play className="w-2.5 h-2.5 fill-white text-white ml-0.5" />
                       </span>
-                      <span className="text-[10.5px] font-bold tracking-[0.18em] text-white uppercase">
+                      <span className="text-[10px] sm:text-[10.5px] font-bold tracking-[0.16em] sm:tracking-[0.18em] text-white uppercase">
                         WATCH OUR SHOWREEL
                       </span>
                     </div>
@@ -1631,27 +1783,29 @@ export default function App() {
               className="absolute inset-y-0 right-0 w-full lg:w-[58%] pointer-events-none select-none z-0"
             >
               <img
-                src="/src/assets/images/home_4k_reviews_rear_car_1796711031688.jpg"
+                src={cachedSrc('/src/assets/images/home_4k_reviews_rear_car_1796711031688.jpg')}
                 alt="4K gloss-black sports car rear quarter with glowing red LED taillight in studio smoke"
+                loading="eager"
+                decoding="async"
                 referrerPolicy="no-referrer"
                 className="w-full h-full object-cover object-right select-none block"
               />
               <div
-                className="absolute inset-0 bg-gradient-to-r from-[#090A09] via-[#090A09]/80 to-transparent"
+                className="absolute inset-0 bg-gradient-to-r from-[#090A09] via-[#090A09]/85 to-transparent"
                 aria-hidden="true"
               />
             </div>
 
-            <div className="relative z-10 w-full px-6 sm:px-10 lg:px-[5vw] py-12 sm:py-14">
+            <div className="relative z-10 w-full px-5 sm:px-10 lg:px-[5vw] py-12 sm:py-14">
               <div className="max-w-[680px]">
-                <h2 className="text-[22px] sm:text-[28px] lg:text-[32px] font-extrabold tracking-[0.26em] leading-[1.3] text-white uppercase overflow-hidden">
+                <h2 className="text-[20px] sm:text-[28px] lg:text-[32px] font-extrabold tracking-[0.14em] sm:tracking-[0.26em] leading-[1.3] text-white uppercase overflow-hidden">
                   <span data-gsap="mask-line" className="block">
                     LET&apos;S BRING YOUR VISION TO LIFE.
                   </span>
                 </h2>
                 <p
                   data-gsap="para"
-                  className="mt-2.5 text-[11.5px] sm:text-[12.5px] font-bold tracking-[0.24em] text-white/80 uppercase"
+                  className="mt-2.5 text-[11px] sm:text-[12.5px] font-bold tracking-[0.14em] sm:tracking-[0.24em] text-white/80 uppercase"
                 >
                   GET IN TOUCH FOR A FREE QUOTE TODAY.
                 </p>
@@ -1679,18 +1833,33 @@ export default function App() {
            =================================================================== */
         <div className="relative w-full bg-white overflow-x-clip">
           {/* SECTION 1: FULL-SCREEN HERO WITH 1080P SPRAY BOOTH VIDEO (NO CUT LINE) */}
-          <section className="relative w-full bg-[#090A09] overflow-hidden min-h-[540px] sm:min-h-[600px] lg:min-h-[clamp(560px,42vw,780px)] flex flex-col justify-between">
-            {/* Full-Bleed Spray Booth Video across the entire Hero Section at 100% Opacity */}
+          <HeroMouseStage className="relative w-full bg-[#090A09] overflow-hidden min-h-[78svh] sm:min-h-[600px] lg:min-h-[clamp(560px,42vw,780px)] flex flex-col justify-between">
+            {/* Full-Bleed Spray Booth Video across the entire Hero Section at 100% Opacity with Mouse Camera Drift */}
             <div className="absolute inset-0 w-full h-full pointer-events-none select-none z-0 overflow-hidden">
-              <video
-                data-gsap="hero-video"
-                src="/assets/aistudio/Painter_spraying_red_car_b67e26ee_1080p_3280571f.mp4"
-                autoPlay
-                loop
-                muted
-                playsInline
-                className="w-full h-full object-cover object-center opacity-100 block"
-              />
+              <div
+                data-mouse-depth="-38"
+                data-mouse-depth-y="-26"
+                data-mouse-scale="1.10"
+                data-mouse-tilt="1.6"
+                className="w-full h-full"
+              >
+                <video
+                  ref={heroVideoRef}
+                  data-gsap="hero-video"
+                  src={cachedVideoSrc(HERO_VIDEO_BY_PAGE.contact)}
+                  autoPlay
+                  loop
+                  muted
+                  playsInline
+                  preload="auto"
+                  onLoadedData={markHeroVideoReady}
+                  onCanPlay={markHeroVideoReady}
+                  onPlaying={markHeroVideoReady}
+                  className={`w-full h-full object-cover object-center transition-opacity duration-300 block ${
+                    heroVideoReady ? 'opacity-100' : 'opacity-0'
+                  }`}
+                />
+              </div>
             </div>
 
             {/* Spacer matching global CinematicNavbar height */}
@@ -1699,31 +1868,37 @@ export default function App() {
             {/* Hero Left Content over Full-Bleed Video */}
             <div
               data-gsap="hero-content"
-              className="relative z-10 w-full px-6 sm:px-10 lg:px-[5vw] pt-10 sm:pt-12 pb-14 lg:pb-20 my-auto"
+              className="relative z-10 w-full px-5 sm:px-10 lg:px-[5vw] pt-10 sm:pt-12 pb-12 sm:pb-14 lg:pb-20 my-auto"
             >
-              <div className="lg:w-[44%]">
+              <div
+                data-mouse-depth="22"
+                data-mouse-depth-y="14"
+                data-mouse-tilt="-1.4"
+                className="lg:w-[44%]"
+              >
                 <motion.div
                   initial={{ x: -16, opacity: 0 }}
-                  animate={{ x: 0, opacity: 1 }}
-                  transition={{ duration: 0.52, delay: 0.16, ease: AUTO_EASE }}
+                  animate={heroTextReady ? { x: 0, opacity: 1 } : { x: -16, opacity: 0 }}
+                  transition={{ duration: 0.52, delay: heroTextReady ? 0.08 : 0, ease: AUTO_EASE }}
                   className="flex items-center gap-2.5 mb-2.5"
                 >
                   <motion.span
                     initial={{ scale: 0 }}
-                    animate={{ scale: 1 }}
-                    transition={{ duration: 0.4, delay: 0.12, ease: AUTO_EASE }}
+                    animate={heroTextReady ? { scale: 1 } : { scale: 0 }}
+                    transition={{ duration: 0.4, delay: heroTextReady ? 0.04 : 0, ease: AUTO_EASE }}
                     className="w-2.5 h-2.5 bg-[#9AD519] rounded-[1px] inline-block shrink-0 shadow-[0_0_10px_rgba(154,213,25,0.6)]"
                   />
-                  <span className="text-[12px] font-extrabold tracking-[0.16em] uppercase text-[#9AD519] drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)]">
+                  <span className="text-[12px] font-extrabold tracking-[0.16em] uppercase text-[#9AD519] [text-shadow:0_2px_8px_rgba(0,0,0,0.85)]">
                     GET IN TOUCH
                   </span>
                 </motion.div>
 
                 <MaskedLineReveal
                   as="h1"
-                  delay={0.22}
+                  ready={heroTextReady}
+                  delay={0.14}
                   stagger={0.11}
-                  className="font-display text-[80px] sm:text-[100px] xl:text-[116px] leading-[0.84] tracking-[-0.01em] text-white uppercase drop-shadow-[0_6px_24px_rgba(0,0,0,0.85)]"
+                  className="font-display text-[54px] sm:text-[96px] xl:text-[116px] leading-[0.84] tracking-[-0.01em] text-white uppercase [text-shadow:0_4px_18px_rgba(0,0,0,0.85)]"
                   lines={[
                     { content: 'CONTACT' },
                     {
@@ -1738,15 +1913,15 @@ export default function App() {
 
                 <motion.div
                   initial={{ opacity: 0, x: -14 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  transition={{ duration: 0.65, delay: 0.44, ease: AUTO_EASE }}
-                  className="mt-6 border-l-2 border-[#9AD519] pl-4"
+                  animate={heroTextReady ? { opacity: 1, x: 0 } : { opacity: 0, x: -14 }}
+                  transition={{ duration: 0.65, delay: heroTextReady ? 0.36 : 0, ease: AUTO_EASE }}
+                  className="mt-5 sm:mt-6 border-l-2 border-[#9AD519] pl-4"
                 >
-                  <p className="text-[13px] sm:text-[14px] font-extrabold tracking-[0.12em] text-white uppercase flex items-center gap-1.5 drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)]">
+                  <p className="text-[12.5px] sm:text-[14px] font-extrabold tracking-[0.12em] text-white uppercase flex items-center gap-1.5 [text-shadow:0_2px_8px_rgba(0,0,0,0.85)]">
                     <span>LET&apos;S TALK ABOUT YOUR PROJECT</span>
                     <span className="w-2 h-2 bg-[#9AD519] inline-block shrink-0" />
                   </p>
-                  <p className="mt-2.5 text-[14px] leading-[1.55] text-white/90 font-medium max-w-[320px] drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)]">
+                  <p className="mt-2 text-[13.5px] sm:text-[14px] leading-[1.55] text-white/90 font-medium max-w-[320px] [text-shadow:0_2px_8px_rgba(0,0,0,0.85)]">
                     Have a question, need a quote, or want to discuss your ideas? We&apos;re here to help.
                   </p>
                 </motion.div>
@@ -1754,28 +1929,28 @@ export default function App() {
                 <motion.button
                   type="button"
                   initial={{ y: 16, opacity: 0 }}
-                  animate={{ y: 0, opacity: 1 }}
-                  transition={{ duration: 0.55, delay: 0.62, ease: AUTO_EASE }}
+                  animate={heroTextReady ? { y: 0, opacity: 1 } : { y: 16, opacity: 0 }}
+                  transition={{ duration: 0.55, delay: heroTextReady ? 0.54 : 0, ease: AUTO_EASE }}
                   whileHover={{ x: 4 }}
                   whileTap={{ scale: 0.96 }}
                   onClick={() => scrollTo('#drop-message')}
-                  className="mt-7 inline-flex items-center gap-3 group cursor-pointer whitespace-nowrap shrink-0"
+                  className="mt-6 sm:mt-7 inline-flex items-center gap-3 group cursor-pointer whitespace-nowrap shrink-0"
                 >
-                  <span className="w-10 h-10 rounded-full border border-white/75 bg-black/45 group-hover:border-[#9AD519] group-hover:bg-[#9AD519] group-hover:text-[#111211] text-white flex items-center justify-center transition-colors backdrop-blur-xs">
+                  <span className="w-10 h-10 rounded-full border border-white/75 bg-black/55 group-hover:border-[#9AD519] group-hover:bg-[#9AD519] group-hover:text-[#111211] text-white flex items-center justify-center transition-colors">
                     <ArrowRight className="w-4 h-4 stroke-[2] transition-transform duration-200 group-hover:translate-x-0.5" />
                   </span>
-                  <span className="text-[11.5px] font-extrabold tracking-[0.12em] uppercase text-white drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)]">
+                  <span className="text-[11.5px] font-extrabold tracking-[0.12em] uppercase text-white [text-shadow:0_2px_8px_rgba(0,0,0,0.85)]">
                     REACH OUT TODAY
                   </span>
                 </motion.button>
               </div>
             </div>
-          </section>
+          </HeroMouseStage>
 
           {/* SECTION 2: OUR DETAILS ("FIND US HERE.") + INTERACTIVE DARK MAP */}
           <section
             data-gsap="section-reveal"
-            className="relative w-full px-6 sm:px-10 lg:px-[5vw] py-12 sm:py-16 bg-white"
+            className="relative w-full px-5 sm:px-10 lg:px-[5vw] py-10 sm:py-16 bg-white"
           >
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-stretch">
               {/* Left Details Column */}
@@ -1787,7 +1962,7 @@ export default function App() {
                   </span>
                 </div>
 
-                <h2 className="font-display text-[62px] sm:text-[72px] leading-[0.86] text-[#141412] uppercase">
+                <h2 className="font-display text-[46px] sm:text-[68px] lg:text-[72px] leading-[0.86] text-[#141412] uppercase">
                   <span className="block overflow-hidden">
                     <span data-gsap="mask-line" className="block">
                       FIND US
@@ -1800,7 +1975,7 @@ export default function App() {
                   </span>
                 </h2>
 
-                <ul className="mt-7 space-y-4 text-[13.5px] font-semibold text-[#282624]">
+                <ul className="mt-6 sm:mt-7 space-y-4 text-[13.5px] font-semibold text-[#282624]">
                   <li data-gsap="contact-detail" className="flex items-center gap-3.5">
                     <MapPin className="w-5 h-5 text-[#141412] stroke-[1.8] shrink-0" />
                     <span>xxxxxxxx</span>
@@ -1828,15 +2003,17 @@ export default function App() {
                 <div
                   data-gsap="media-reveal"
                   data-reveal-dir="down"
-                  className="relative w-full h-[320px] sm:h-[380px] lg:h-[clamp(360px,26vw,480px)] rounded-[4px] overflow-hidden bg-[#151615] shadow-[0_14px_34px_rgba(0,0,0,0.16)] border border-black/15"
+                  className="relative w-full h-[280px] sm:h-[380px] lg:h-[clamp(360px,26vw,480px)] rounded-[4px] overflow-hidden bg-[#151615] shadow-[0_14px_34px_rgba(0,0,0,0.16)] border border-black/15"
                 >
                   <div
                     className="w-full h-full transition-transform duration-300 ease-out"
                     style={{ transform: `scale(${mapZoom})` }}
                   >
                     <img
-                      src="/src/assets/images/contact_4k_dark_map_1796711071779.jpg"
+                      src={cachedSrc('/src/assets/images/contact_4k_dark_map_1796711071779.jpg')}
                       alt="Dark mode city street map showing Bar Nunn Customs studio location"
+                      loading="eager"
+                      decoding="async"
                       referrerPolicy="no-referrer"
                       className="w-full h-full object-cover select-none"
                     />
@@ -1903,7 +2080,7 @@ export default function App() {
           >
             <div className="w-full grid grid-cols-1 lg:grid-cols-12 items-stretch">
               {/* Left-Side Form Column (5 cols) */}
-              <div className="lg:col-span-5 px-6 sm:px-10 lg:pl-[5vw] lg:pr-8 py-12 sm:py-16 flex flex-col justify-center relative z-10">
+              <div className="lg:col-span-5 px-5 sm:px-10 lg:pl-[5vw] lg:pr-8 py-10 sm:py-16 flex flex-col justify-center relative z-10">
                 <div data-gsap="eyebrow" className="flex items-center gap-2.5 mb-2">
                   <span className="w-2.5 h-2.5 bg-[#9AD519] rounded-[1px] inline-block shrink-0" />
                   <span className="text-[12px] font-bold tracking-[0.14em] uppercase text-white/90">
@@ -1911,7 +2088,7 @@ export default function App() {
                   </span>
                 </div>
 
-                <h2 className="font-display text-[60px] sm:text-[72px] leading-[0.86] text-white uppercase">
+                <h2 className="font-display text-[46px] sm:text-[68px] lg:text-[72px] leading-[0.86] text-white uppercase">
                   <span className="block overflow-hidden">
                     <span data-gsap="mask-line" className="block">
                       DROP US
@@ -1969,7 +2146,7 @@ export default function App() {
                         placeholder="Your Name *"
                         value={contactForm.name}
                         onChange={(e) => setContactForm({ ...contactForm, name: e.target.value })}
-                        className="automotive-input w-full bg-[#121312] border border-white/25 focus:border-[#9AD519] px-4 py-3 text-[13px] text-white placeholder:text-white/55 focus:outline-none"
+                        className="automotive-input w-full bg-[#121312]/55 lg:bg-[#121312] backdrop-blur-[2px] lg:backdrop-blur-none border border-white/30 lg:border-white/25 focus:border-[#9AD519] px-4 py-3 text-[13px] text-white placeholder:text-white/60 focus:outline-none"
                       />
                       <input
                         type="email"
@@ -1977,7 +2154,7 @@ export default function App() {
                         placeholder="Your Email *"
                         value={contactForm.email}
                         onChange={(e) => setContactForm({ ...contactForm, email: e.target.value })}
-                        className="automotive-input w-full bg-[#121312] border border-white/25 focus:border-[#9AD519] px-4 py-3 text-[13px] text-white placeholder:text-white/55 focus:outline-none"
+                        className="automotive-input w-full bg-[#121312]/55 lg:bg-[#121312] backdrop-blur-[2px] lg:backdrop-blur-none border border-white/30 lg:border-white/25 focus:border-[#9AD519] px-4 py-3 text-[13px] text-white placeholder:text-white/60 focus:outline-none"
                       />
                     </div>
 
@@ -1985,7 +2162,7 @@ export default function App() {
                       <select
                         value={contactForm.service}
                         onChange={(e) => setContactForm({ ...contactForm, service: e.target.value })}
-                        className="automotive-input w-full bg-[#121312] border border-white/25 focus:border-[#9AD519] px-4 py-3 text-[13px] text-white/90 focus:outline-none"
+                        className="automotive-input w-full bg-[#121312]/55 lg:bg-[#121312] backdrop-blur-[2px] lg:backdrop-blur-none border border-white/30 lg:border-white/25 focus:border-[#9AD519] px-4 py-3 text-[13px] text-white/95 focus:outline-none"
                       >
                         <option value="">Select Service</option>
                         {SERVICES.map((s) => (
@@ -2002,7 +2179,7 @@ export default function App() {
                         placeholder="Your Message..."
                         value={contactForm.message}
                         onChange={(e) => setContactForm({ ...contactForm, message: e.target.value })}
-                        className="automotive-input w-full bg-[#121312] border border-white/25 focus:border-[#9AD519] px-4 py-3 text-[13px] text-white placeholder:text-white/55 focus:outline-none resize-none"
+                        className="automotive-input w-full bg-[#121312]/55 lg:bg-[#121312] backdrop-blur-[2px] lg:backdrop-blur-none border border-white/30 lg:border-white/25 focus:border-[#9AD519] px-4 py-3 text-[13px] text-white placeholder:text-white/60 focus:outline-none resize-none"
                       />
                     </div>
 
@@ -2022,19 +2199,16 @@ export default function App() {
                 )}
               </div>
 
-              {/* Right-Side Bar Nunn Customs Workshop Bay Column (7 cols) flush to right edge */}
-              <div className="lg:col-span-7 relative min-h-[340px] lg:min-h-[clamp(520px,36vw,680px)] overflow-hidden">
-                {/* Diagonal Lime-Green Accent Border Line */}
+              {/* Right-Side Bar Nunn Customs Workshop Bay: background behind Send a Message on mobile, 7-col angled split on desktop */}
+              <div className="absolute inset-0 z-0 pointer-events-none lg:pointer-events-auto lg:inset-auto lg:col-span-7 lg:relative lg:min-h-[clamp(520px,36vw,680px)] overflow-hidden">
+                {/* Diagonal Lime-Green Accent Border Line (desktop only) */}
                 <div
                   data-gsap="workshop-lime-line"
                   className="hidden lg:block absolute inset-0 bg-[#9AD519] z-10 pointer-events-none"
                   style={{ clipPath: 'polygon(17% 0%, 17.6% 0%, 0.6% 100%, 0% 100%)' }}
                 />
-                {/* Clipped Bar Nunn Customs Workshop Image */}
-                <div
-                  className="relative w-full h-full overflow-hidden"
-                  style={{ clipPath: 'polygon(17.5% 0%, 100% 0%, 100% 100%, 0.5% 100%)' }}
-                >
+                {/* Clipped Bar Nunn Customs Workshop Image (full-bleed background on mobile, angled on lg+) */}
+                <div className="contact-workshop-clip relative w-full h-full overflow-hidden">
                   <div
                     data-gsap="media-reveal"
                     data-reveal-dir="right"
@@ -2043,13 +2217,20 @@ export default function App() {
                     <img
                       data-gsap="parallax-media"
                       data-parallax-speed="24"
-                      src="/assets/aistudio/image_9f4b62c2.png"
+                      src={cachedSrc('/assets/aistudio/image_9f4b62c2.png')}
                       alt="Detailer in black gloves buffing a satin and gloss black BMW hood with a microfiber towel in a dark studio"
+                      loading="eager"
+                      decoding="async"
                       referrerPolicy="no-referrer"
                       className="w-full h-full object-cover object-center select-none"
                     />
                   </div>
                 </div>
+                {/* Mobile-only dark gradient scrim so Send a Message form stays crisp over background image */}
+                <div
+                  aria-hidden="true"
+                  className="lg:hidden absolute inset-0 bg-gradient-to-b from-[#0B0C0B]/44 via-[#0B0C0B]/28 to-[#0B0C0B]/48 pointer-events-none"
+                />
               </div>
             </div>
           </section>
@@ -2059,21 +2240,37 @@ export default function App() {
            PAGE 3: HOME PAGE VIEW (Full-Width Edge-to-Edge Ratio on Pure White)
            =================================================================== */
         <div className="w-full bg-white overflow-x-clip">
-          <div
+          <HeroMouseStage
+            as="div"
             id="home"
-            className="relative w-full bg-[#090A09] overflow-hidden min-h-[600px] sm:min-h-[660px] lg:min-h-[clamp(640px,46vw,860px)] flex flex-col justify-between"
+            className="relative w-full bg-[#090A09] overflow-hidden min-h-[82svh] sm:min-h-[660px] lg:min-h-[clamp(640px,46vw,860px)] flex flex-col justify-between"
           >
-            {/* Full-Screen Unveiling Wrapped Luxury Car Video with Directional Contrast Vignette */}
+            {/* Full-Screen Unveiling Wrapped Luxury Car Video with Mouse Camera Drift & Vignette */}
             <div className="absolute inset-0 w-full h-full pointer-events-none select-none z-0 overflow-hidden">
-              <video
-                data-gsap="hero-video"
-                src="/assets/aistudio/Unveiling_wrapped_luxury_car_ab21a9fc_1080p__1__9964036f.mp4"
-                autoPlay
-                loop
-                muted
-                playsInline
-                className="w-full h-full object-cover object-center opacity-100 block"
-              />
+              <div
+                data-mouse-depth="-38"
+                data-mouse-depth-y="-26"
+                data-mouse-scale="1.10"
+                data-mouse-tilt="1.6"
+                className="w-full h-full"
+              >
+                <video
+                  ref={heroVideoRef}
+                  data-gsap="hero-video"
+                  src={cachedVideoSrc(HERO_VIDEO_BY_PAGE.home)}
+                  autoPlay
+                  loop
+                  muted
+                  playsInline
+                  preload="auto"
+                  onLoadedData={markHeroVideoReady}
+                  onCanPlay={markHeroVideoReady}
+                  onPlaying={markHeroVideoReady}
+                  className={`w-full h-full object-cover object-center transition-opacity duration-300 block ${
+                    heroVideoReady ? 'opacity-100' : 'opacity-0'
+                  }`}
+                />
+              </div>
               {/* Subtle top & left directional vignette so white text stays crisp even against bright studio light tubes */}
               <div
                 className="absolute inset-0 pointer-events-none"
@@ -2090,31 +2287,38 @@ export default function App() {
             {/* HERO CONTENT ROW — High-Contrast White & Neon Lime Typography */}
             <div
               data-gsap="hero-content"
-              className="relative z-10 w-full px-6 sm:px-10 lg:px-[5vw] pt-10 sm:pt-14 lg:pt-16 pb-14 lg:pb-20 my-auto grid grid-cols-1 lg:grid-cols-12 items-start"
+              className="relative z-10 w-full px-5 sm:px-10 lg:px-[5vw] pt-10 sm:pt-14 lg:pt-16 pb-12 sm:pb-14 lg:pb-20 my-auto grid grid-cols-1 lg:grid-cols-12 items-start"
             >
-              <div className="lg:col-span-6 xl:col-span-5 pt-1">
+              <div
+                data-mouse-depth="22"
+                data-mouse-depth-y="14"
+                data-mouse-tilt="-1.4"
+                className="lg:col-span-6 xl:col-span-5 pt-1"
+              >
                 <CharHeroReveal
                   lines={[
                     { text: 'WRAP IT.' },
                     { text: 'DRIVE IT', accentDot: true },
                   ]}
-                  className="font-display text-[84px] sm:text-[108px] xl:text-[124px] leading-[0.86] tracking-[-0.01em] text-white uppercase drop-shadow-[0_6px_24px_rgba(0,0,0,0.85)]"
-                  delay={0.2}
+                  ready={heroTextReady}
+                  className="font-display text-[54px] sm:text-[96px] xl:text-[124px] leading-[0.86] tracking-[-0.01em] text-white uppercase [text-shadow:0_4px_18px_rgba(0,0,0,0.85)]"
+                  delay={0.12}
                   stagger={0.032}
                 />
 
                 <WordStaggerReveal
                   text="Transform your ride with premium wraps, PPF and custom designs."
-                  className="mt-4 sm:mt-5 text-[16px] sm:text-[17.5px] leading-[1.5] text-white/95 font-medium max-w-[355px] drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)]"
-                  delay={0.44}
+                  ready={heroTextReady}
+                  className="mt-4 sm:mt-5 text-[14.5px] sm:text-[17.5px] leading-[1.5] text-white/95 font-medium max-w-[355px] [text-shadow:0_2px_10px_rgba(0,0,0,0.9)]"
+                  delay={0.36}
                   stagger={0.034}
                 />
 
                 <motion.div
                   initial={{ opacity: 0, y: 18 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.62, delay: 0.68, ease: AUTO_EASE }}
-                  className="mt-7 sm:mt-8 flex items-center gap-5 flex-wrap"
+                  animate={heroTextReady ? { opacity: 1, y: 0 } : { opacity: 0, y: 18 }}
+                  transition={{ duration: 0.62, delay: heroTextReady ? 0.58 : 0, ease: AUTO_EASE }}
+                  className="mt-6 sm:mt-8 flex items-center gap-5 flex-wrap"
                 >
                   <motion.button
                     type="button"
@@ -2129,13 +2333,13 @@ export default function App() {
                 </motion.div>
               </div>
             </div>
-          </div>
+          </HeroMouseStage>
 
           {/* SECTION 2: OUR SERVICES ("BUILT FOR PERFECTION.") */}
           <section
             id="services"
             data-gsap="section-reveal"
-            className="relative z-10 w-full px-6 sm:px-10 lg:px-[5vw] pt-8 sm:pt-14 pb-12 sm:pb-16 bg-white"
+            className="relative z-10 w-full px-5 sm:px-10 lg:px-[5vw] pt-10 sm:pt-14 pb-12 sm:pb-16 bg-white"
           >
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-6 items-center">
               <div className="lg:col-span-4 xl:col-span-3 pr-2">
@@ -2146,7 +2350,7 @@ export default function App() {
                   </span>
                 </div>
 
-                <h2 className="font-display text-[58px] sm:text-[66px] xl:text-[72px] leading-[0.88] text-[#141412] uppercase">
+                <h2 className="font-display text-[44px] sm:text-[62px] xl:text-[72px] leading-[0.88] text-[#141412] uppercase">
                   <span className="block overflow-hidden">
                     <span data-gsap="mask-line" className="block">BUILT FOR</span>
                   </span>
@@ -2179,24 +2383,32 @@ export default function App() {
               </div>
 
               <div className="lg:col-span-8 xl:col-span-9">
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-4 sm:gap-5 px-2 py-4">
-                  {SERVICES.map((service) => (
-                    <div key={service.id} data-gsap="home-service-card">
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3 sm:gap-5 px-0 sm:px-2 py-2 sm:py-4">
+                  {SERVICES.map((service, idx) => (
+                    <div
+                      key={service.id}
+                      data-gsap="home-service-card"
+                      className={idx === 4 ? 'col-span-2 sm:col-span-1' : ''}
+                    >
                       <CursorTiltCard
                         baseRotate={-5.5}
-                        className="group relative aspect-[10/17] w-full rounded-[13px] overflow-hidden bg-[#0A0B0A] shadow-[0_18px_32px_rgba(0,0,0,0.28)] hover:shadow-[0_26px_42px_rgba(0,0,0,0.38)] text-left"
+                        className={`group relative ${
+                          idx === 4 ? 'aspect-[16/9] sm:aspect-[10/17]' : 'aspect-[4/5] sm:aspect-[10/17]'
+                        } w-full rounded-[13px] overflow-hidden bg-[#0A0B0A] shadow-[0_14px_26px_rgba(0,0,0,0.24)] sm:shadow-[0_18px_32px_rgba(0,0,0,0.28)] hover:shadow-[0_26px_42px_rgba(0,0,0,0.38)] text-left`}
                       >
                         <img
-                          src={service.image4k}
+                          src={cachedSrc(service.image4k)}
                           alt={service.title}
+                          loading="eager"
+                          decoding="async"
                           referrerPolicy="no-referrer"
                           className="w-full h-full object-cover object-center transition-transform duration-500 ease-out group-hover:scale-108"
                         />
 
-                        <div className="absolute inset-x-0 bottom-0 h-[36%] bg-gradient-to-t from-[#050605] via-[#050605]/90 to-transparent pointer-events-none" />
+                        <div className="absolute inset-x-0 bottom-0 h-[40%] bg-gradient-to-t from-[#050605] via-[#050605]/90 to-transparent pointer-events-none" />
 
-                        <div className="absolute inset-x-0 bottom-0 px-3.5 pb-3.5 pt-2 flex items-center justify-between gap-1">
-                          <span className="text-[12.5px] xl:text-[13.5px] font-bold text-white tracking-tight whitespace-nowrap">
+                        <div className="absolute inset-x-0 bottom-0 px-3 sm:px-3.5 pb-3 sm:pb-3.5 pt-2 flex items-center justify-between gap-1">
+                          <span className="text-[12px] sm:text-[12.5px] xl:text-[13.5px] font-bold text-white tracking-tight truncate">
                             {service.title}
                           </span>
                           <ArrowRight className="w-3.5 h-3.5 text-white/90 group-hover:text-[#9AD519] group-hover:translate-x-1 transition-all shrink-0" />
@@ -2215,11 +2427,11 @@ export default function App() {
           <section
             id="gallery"
             data-gsap="section-reveal"
-            className="relative w-full overflow-hidden py-8 sm:py-12 lg:py-14 bg-white"
+            className="relative w-full overflow-hidden py-14 sm:py-16 lg:py-14 bg-white min-h-[360px] sm:min-h-[420px] lg:min-h-0 flex items-center lg:block"
           >
-            <div className="grid grid-cols-1 lg:grid-cols-12 items-center gap-8 lg:gap-0">
+            <div className="w-full grid grid-cols-1 lg:grid-cols-12 items-center gap-8 lg:gap-0">
               {/* Left Text Column */}
-              <div className="lg:col-span-5 px-6 sm:px-10 lg:pl-[5vw] lg:pr-6 z-10">
+              <div className="relative z-10 lg:col-span-5 px-5 sm:px-10 lg:pl-[5vw] lg:pr-6 [text-shadow:0_1px_12px_rgba(255,255,255,0.95)] lg:[text-shadow:none]">
                 <div data-gsap="eyebrow" className="flex items-center gap-2.5 mb-2">
                   <span className="w-2.5 h-2.5 bg-[#9AD519] rounded-[1px] inline-block shrink-0" />
                   <span className="text-[12px] font-bold tracking-[0.14em] uppercase text-[#1E1D1B]">
@@ -2227,18 +2439,18 @@ export default function App() {
                   </span>
                 </div>
 
-                <h2 className="font-display text-[60px] sm:text-[72px] xl:text-[82px] leading-[0.88] text-[#141412] uppercase">
+                <h2 className="font-display text-[44px] sm:text-[68px] xl:text-[82px] leading-[0.88] text-[#141412] uppercase">
                   <span className="block overflow-hidden">
                     <span data-gsap="mask-line" className="block">PROJECTS</span>
                   </span>
                   <span className="block overflow-hidden">
-                    <span data-gsap="mask-line" className="block whitespace-nowrap">
+                    <span data-gsap="mask-line" className="block sm:whitespace-nowrap">
                       WE&apos;RE PROUD OF<span className="text-[#9AD519]">.</span>
                     </span>
                   </span>
                 </h2>
 
-                <p data-gsap="para" className="mt-4 text-[14px] leading-[1.55] text-[#3A3734] font-medium max-w-[290px]">
+                <p data-gsap="para" className="mt-4 text-[14px] leading-[1.55] text-[#282624] lg:text-[#3A3734] font-medium max-w-[290px]">
                   A glimpse of our latest wraps, coatings and custom designs.
                 </p>
 
@@ -2250,7 +2462,7 @@ export default function App() {
                   onClick={() => handleNavigate('Gallery')}
                   className="mt-6 inline-flex items-center gap-3 group cursor-pointer whitespace-nowrap shrink-0"
                 >
-                  <span className="w-10 h-10 rounded-full border border-[#141412]/45 group-hover:border-[#141412] group-hover:bg-[#141412] group-hover:text-white flex items-center justify-center transition-colors">
+                  <span className="w-10 h-10 rounded-full border border-[#141412]/60 lg:border-[#141412]/45 bg-white/75 lg:bg-transparent group-hover:border-[#141412] group-hover:bg-[#141412] group-hover:text-white flex items-center justify-center transition-colors">
                     <ArrowRight className="w-4 h-4 stroke-[2] transition-transform duration-200 group-hover:translate-x-0.5" />
                   </span>
                   <span className="text-[12px] font-extrabold tracking-[0.08em] uppercase text-[#141412]">
@@ -2259,22 +2471,27 @@ export default function App() {
                 </motion.button>
               </div>
 
-              {/* Right Flush-Edge 4K Forged Wheel + Neon Lime Caliper + Ink Splatter */}
-              <div className="lg:col-span-7 relative flex justify-end overflow-hidden">
+              {/* Right Flush-Edge 4K Forged Wheel: full-bleed background behind text on mobile, 7 cols right on desktop */}
+              <div className="absolute inset-0 z-0 pointer-events-none lg:pointer-events-auto lg:inset-auto lg:col-span-7 lg:relative flex justify-end overflow-hidden bg-white">
                 <div
                   data-gsap="media-reveal"
                   data-reveal-dir="right"
-                  className="w-full flex justify-end overflow-hidden"
+                  className="w-full h-full lg:h-auto lg:min-h-[30vw] bg-white flex justify-end items-center overflow-hidden"
                 >
                   <img
-                    data-gsap="parallax-media"
-                    data-parallax-speed="26"
-                    src="/src/assets/images/home_4k_work_wheel_caliper_1796711030820.jpg"
+                    src={cachedSrc('/src/assets/images/home_4k_work_wheel_caliper_1796711030820.jpg')}
                     alt="4K close-up of gloss-black forged wheel with bright lime-green brake caliper and black paint splatter"
+                    loading="eager"
+                    decoding="async"
                     referrerPolicy="no-referrer"
-                    className="w-full h-auto lg:max-h-[36vw] object-contain object-right blend-white work-wheel-mask select-none"
+                    className="w-full h-full lg:h-auto lg:max-h-[36vw] object-cover object-right lg:object-contain lg:object-right blend-white work-wheel-mask select-none block"
                   />
                 </div>
+                {/* Mobile-only soft white directional readability veil so dark text stays crisp over the wheel */}
+                <div
+                  aria-hidden="true"
+                  className="lg:hidden absolute inset-0 bg-gradient-to-r from-white/58 via-white/24 to-transparent pointer-events-none"
+                />
               </div>
             </div>
           </section>
@@ -2284,19 +2501,21 @@ export default function App() {
              ================================================================= */}
           <section
             id="reviews"
-            className="relative z-10 w-full px-6 sm:px-10 lg:px-[5vw] py-6 sm:py-10 bg-white"
+            className="relative z-10 w-full px-4 sm:px-10 lg:px-[5vw] py-6 sm:py-10 bg-white"
           >
             <div
               data-gsap="reviews-banner"
-              className="relative rounded-[20px] bg-[#111211] text-white overflow-hidden shadow-[0_18px_42px_rgba(0,0,0,0.22)]"
+              className="relative rounded-[18px] sm:rounded-[20px] bg-[#111211] text-white overflow-hidden shadow-[0_18px_42px_rgba(0,0,0,0.22)]"
             >
               {/* Right-Side 4K Gloss-Black Rear Coupe with Glowing Red LED Taillight */}
               <div className="hidden lg:block absolute inset-y-0 right-0 w-[34%] pointer-events-none select-none z-0 overflow-hidden">
                 <AnimatePresence mode="wait">
                   <motion.img
                     key={`car-${currentReview.id}`}
-                    src={currentReview.carImg4k}
+                    src={cachedSrc(currentReview.carImg4k)}
                     alt="4K gloss black sports car rear quarter with red LED taillight"
+                    loading="eager"
+                    decoding="async"
                     referrerPolicy="no-referrer"
                     initial={{ opacity: 0, scale: 1.05 }}
                     animate={{ opacity: 1, scale: 1 }}
@@ -2308,7 +2527,7 @@ export default function App() {
                 <div className="absolute inset-0 bg-gradient-to-r from-[#111211] via-[#111211]/35 to-transparent" />
               </div>
 
-              <div className="relative z-10 grid grid-cols-1 lg:grid-cols-12 items-center px-6 sm:px-10 py-8 sm:py-10 gap-8 lg:gap-0">
+              <div className="relative z-10 grid grid-cols-1 lg:grid-cols-12 items-center px-5 sm:px-10 py-7 sm:py-10 gap-7 sm:gap-8 lg:gap-0">
                 {/* Left Column: Heading & Arrows */}
                 <div className="lg:col-span-4 lg:pr-8 lg:border-r lg:border-white/15">
                   <div data-gsap="eyebrow" className="flex items-center gap-2.5 mb-2">
@@ -2318,12 +2537,12 @@ export default function App() {
                     </span>
                   </div>
 
-                  <h2 className="font-display text-[52px] sm:text-[60px] leading-[0.88] text-white uppercase">
+                  <h2 className="font-display text-[40px] sm:text-[56px] lg:text-[60px] leading-[0.88] text-white uppercase">
                     <span className="block overflow-hidden">
                       <span data-gsap="mask-line" className="block">REAL PEOPLE.</span>
                     </span>
                     <span className="block overflow-hidden">
-                      <span data-gsap="mask-line" className="block whitespace-nowrap">
+                      <span data-gsap="mask-line" className="block sm:whitespace-nowrap">
                         REAL REVIEWS<span className="text-[#9AD519]">.</span>
                       </span>
                     </span>
@@ -2358,8 +2577,8 @@ export default function App() {
                 </div>
 
                 {/* Center Column: Lime Quote + Testimonial + Avatar + 5 Stars */}
-                <div className="lg:col-span-5 lg:pl-8 lg:pr-6 min-h-[175px] flex flex-col justify-center">
-                  <div data-gsap="eyebrow" className="text-[#9AD519] font-display text-[48px] leading-[0.65] select-none mb-2">
+                <div className="lg:col-span-5 lg:pl-8 lg:pr-6 min-h-[160px] sm:min-h-[175px] flex flex-col justify-center">
+                  <div data-gsap="eyebrow" className="text-[#9AD519] font-display text-[44px] sm:text-[48px] leading-[0.65] select-none mb-2">
                     &ldquo;
                   </div>
 
@@ -2372,15 +2591,17 @@ export default function App() {
                         exit={{ opacity: 0, x: -18 }}
                         transition={{ duration: 0.36, ease: AUTO_EASE }}
                       >
-                        <p className="text-[14.5px] sm:text-[15.5px] leading-[1.6] font-medium text-white/95 max-w-[390px]">
+                        <p className="text-[14px] sm:text-[15.5px] leading-[1.6] font-medium text-white/95 max-w-[390px]">
                           {currentReview.quote}
                         </p>
 
-                      <div className="mt-6 flex items-center justify-between gap-4 flex-wrap">
+                      <div className="mt-5 sm:mt-6 flex items-center justify-between gap-4 flex-wrap">
                         <div className="flex items-center gap-3">
                           <img
-                            src={currentReview.avatar}
+                            src={cachedSrc(currentReview.avatar)}
                             alt={currentReview.name}
+                            loading="eager"
+                            decoding="async"
                             referrerPolicy="no-referrer"
                             className="w-10 h-10 rounded-full object-cover border border-white/20 shrink-0"
                           />
@@ -2419,42 +2640,42 @@ export default function App() {
           <section
             id="about"
             data-gsap="section-reveal"
-            className="relative w-full overflow-hidden bg-white"
+            className="relative w-full overflow-hidden bg-[#0B0C0B] md:bg-white"
           >
             <div className="grid grid-cols-1 md:grid-cols-12 items-stretch">
-              {/* Left Text Column — Exact Copy from Reference */}
-              <div className="md:col-span-5 px-6 sm:px-10 md:pl-[5vw] md:pr-[3vw] py-12 sm:py-14 lg:py-20 flex flex-col justify-center">
+              {/* Left Text Column — Crisp white over background video on mobile, dark on white for desktop */}
+              <div className="relative z-10 md:col-span-5 px-5 sm:px-10 md:pl-[5vw] md:pr-[3vw] py-14 sm:py-16 lg:py-20 flex flex-col justify-center [text-shadow:0_2px_12px_rgba(0,0,0,0.85)] md:[text-shadow:none]">
                 <div data-gsap="eyebrow" className="flex items-center gap-2.5 mb-2.5">
                   <span className="w-2.5 h-2.5 bg-[#9AD519] rounded-[1px] inline-block shrink-0" />
-                  <span className="text-[12px] font-bold tracking-[0.14em] uppercase text-[#1E1D1B]">
+                  <span className="text-[12px] font-bold tracking-[0.14em] uppercase text-[#9AD519] md:text-[#1E1D1B]">
                     ABOUT US
                   </span>
                 </div>
 
-                <h2 className="font-display text-[56px] md:text-[62px] lg:text-[74px] xl:text-[86px] leading-[0.86] text-[#141412] uppercase">
+                <h2 className="font-display text-[44px] sm:text-[62px] lg:text-[74px] xl:text-[86px] leading-[0.86] text-white md:text-[#141412] uppercase [text-shadow:0_3px_14px_rgba(0,0,0,0.7)] md:[text-shadow:none]">
                   <span className="block overflow-hidden">
                     <span data-gsap="mask-line" className="block">MORE THAN</span>
                   </span>
                   <span className="block overflow-hidden">
-                    <span data-gsap="mask-line" className="block whitespace-nowrap">
+                    <span data-gsap="mask-line" className="block sm:whitespace-nowrap">
                       JUST A WRAP<span className="text-[#9AD519]">.</span>
                     </span>
                   </span>
                 </h2>
 
-                <p data-gsap="para" className="mt-5 text-[13px] sm:text-[14px] font-bold tracking-[0.12em] leading-[1.6] text-[#1E1D1B] uppercase max-w-[440px]">
+                <p data-gsap="para" className="mt-5 text-[13px] sm:text-[14px] font-bold tracking-[0.12em] leading-[1.6] text-white/95 md:text-[#1E1D1B] uppercase max-w-[440px]">
                   WE&apos;RE A PREMIUM CAR WRAP AND PROTECTION STUDIO, DEDICATED TO BRINGING YOUR VISION TO LIFE.
                 </p>
 
-                <p data-gsap="para" className="mt-5 text-[13.5px] sm:text-[14px] leading-[1.65] text-[#3A3734] font-medium max-w-[440px]">
+                <p data-gsap="para" className="mt-4 sm:mt-5 text-[13.5px] sm:text-[14px] leading-[1.65] text-white/85 md:text-[#3A3734] font-medium max-w-[440px]">
                   With years of experience, we specialize in high-quality wraps, PPF and custom designs that not only look amazing but also protect your vehicle for the long run.
                 </p>
 
-                <p data-gsap="para" className="mt-3.5 text-[13.5px] sm:text-[14px] leading-[1.65] text-[#3A3734] font-medium max-w-[440px]">
+                <p data-gsap="para" className="mt-3.5 text-[13.5px] sm:text-[14px] leading-[1.65] text-white/85 md:text-[#3A3734] font-medium max-w-[440px]">
                   Our team is passionate about cars and committed to delivering flawless results, whether it&apos;s a full color change, a custom graphic or long-lasting ceramic coating.
                 </p>
 
-                <div data-gsap="para" className="mt-8">
+                <div data-gsap="para" className="mt-7 sm:mt-8">
                   <motion.button
                     type="button"
                     whileHover={{ x: 4 }}
@@ -2462,29 +2683,35 @@ export default function App() {
                     onClick={() => scrollTo('#gallery')}
                     className="inline-flex items-center gap-3 group cursor-pointer whitespace-nowrap shrink-0"
                   >
-                    <span className="w-10 h-10 rounded-full border border-[#141412]/45 group-hover:border-[#141412] group-hover:bg-[#141412] group-hover:text-white flex items-center justify-center transition-colors">
+                    <span className="w-10 h-10 rounded-full border border-white/75 md:border-[#141412]/45 bg-black/45 md:bg-transparent text-white md:text-[#141412] group-hover:border-[#9AD519] md:group-hover:border-[#141412] group-hover:bg-[#9AD519] md:group-hover:bg-[#141412] group-hover:text-[#111211] md:group-hover:text-white flex items-center justify-center transition-colors">
                       <ArrowRight className="w-4 h-4 stroke-[2] transition-transform duration-200 group-hover:translate-x-0.5" />
                     </span>
-                    <span className="text-[12px] font-extrabold tracking-[0.12em] uppercase text-[#141412]">
+                    <span className="text-[12px] font-extrabold tracking-[0.12em] uppercase text-white md:text-[#141412]">
                       OUR WORK
                     </span>
                   </motion.button>
                 </div>
               </div>
 
-              {/* Right Column — 100% Opacity Studio Coating Video */}
+              {/* Studio Coating Video: full-bleed background on mobile, 7 cols right on tablet/desktop */}
               <div
                 data-gsap="media-reveal"
                 data-reveal-dir="right"
-                className="md:col-span-7 relative bg-black min-h-[300px] sm:min-h-[380px] md:min-h-[clamp(440px,34vw,640px)] overflow-hidden"
+                className="absolute inset-0 z-0 pointer-events-none md:pointer-events-auto md:relative md:inset-auto md:col-span-7 bg-black md:min-h-[clamp(440px,34vw,640px)] overflow-hidden"
               >
                 <video
-                  src="/assets/aistudio/Detailer_applying_coating_to_car_e4221a7c_1080p_7ca3db6b.mp4"
+                  src={cachedVideoSrc('/assets/aistudio/Detailer_applying_coating_to_car_e4221a7c_1080p_7ca3db6b.mp4')}
                   autoPlay
                   loop
                   muted
                   playsInline
+                  preload="auto"
                   className="w-full h-full object-cover object-center opacity-100 block"
+                />
+                {/* Mobile-only dark gradient scrim so About Us text pops cleanly over the video */}
+                <div
+                  aria-hidden="true"
+                  className="md:hidden absolute inset-0 bg-gradient-to-b from-black/42 via-black/26 to-black/46 pointer-events-none"
                 />
               </div>
             </div>
@@ -2502,27 +2729,29 @@ export default function App() {
           className="hidden md:block absolute right-0 bottom-0 w-[34%] xl:w-[30%] h-full pointer-events-none select-none z-0"
         >
           <img
-            src="/src/assets/images/footer_4k_car_silhouette_1796711072479.jpg"
+            src={cachedSrc('/src/assets/images/footer_4k_car_silhouette_1796711072479.jpg')}
             alt="Subtle rim-lit gloss black sports car hood silhouette"
+            loading="eager"
+            decoding="async"
             referrerPolicy="no-referrer"
             className="w-full h-full object-cover object-right-bottom opacity-85 footer-silhouette-mask"
           />
         </div>
 
-        <div className="relative z-10 w-full px-6 sm:px-10 lg:px-[5vw] pt-12 pb-8">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-8 lg:gap-6 pb-10 border-b border-white/10">
+        <div className="relative z-10 w-full px-5 sm:px-10 lg:px-[5vw] pt-10 sm:pt-12 pb-8">
+          <div className="grid grid-cols-2 lg:grid-cols-12 gap-7 sm:gap-8 lg:gap-6 pb-10 border-b border-white/10">
             {/* Col 1: BAR NUNN CUSTOMS Italic Wordmark + DRIVE DIFFERENT */}
-            <div data-gsap="footer-col" className="lg:col-span-4 pr-4">
+            <div data-gsap="footer-col" className="col-span-2 lg:col-span-4 pr-4">
               <a
                 href="#home"
                 onClick={(e) => {
                   e.preventDefault();
                   handleNavigate('Home', '#home');
                 }}
-                className="font-display italic text-[36px] sm:text-[42px] leading-none tracking-[0.02em] text-white inline-flex items-center flex-wrap group"
+                className="font-display italic text-[32px] sm:text-[42px] leading-none tracking-[0.02em] text-white inline-flex items-center flex-wrap group"
               >
                 <span>BAR NUNN</span>
-                <span className="text-[#9AD519] font-sans-body font-black not-italic mx-1.5 text-[32px] leading-none skew-x-[-14deg] transition-transform duration-300 group-hover:translate-x-0.5">
+                <span className="text-[#9AD519] font-sans-body font-black not-italic mx-1.5 text-[28px] sm:text-[32px] leading-none skew-x-[-14deg] transition-transform duration-300 group-hover:translate-x-0.5">
                   //
                 </span>
                 <span>CUSTOMS</span>
@@ -2533,7 +2762,7 @@ export default function App() {
             </div>
 
             {/* Col 2: QUICK LINKS */}
-            <div data-gsap="footer-col" className="lg:col-span-2">
+            <div data-gsap="footer-col" className="col-span-1 lg:col-span-2">
               <h3 className="text-[11.5px] font-extrabold tracking-[0.12em] uppercase text-white mb-4">
                 QUICK LINKS
               </h3>
@@ -2562,7 +2791,7 @@ export default function App() {
             </div>
 
             {/* Col 3: OUR SERVICES */}
-            <div data-gsap="footer-col" className="lg:col-span-2">
+            <div data-gsap="footer-col" className="col-span-1 lg:col-span-2">
               <h3 className="text-[11.5px] font-extrabold tracking-[0.12em] uppercase text-white mb-4">
                 OUR SERVICES
               </h3>
@@ -2584,7 +2813,7 @@ export default function App() {
             </div>
 
             {/* Col 4: GET IN TOUCH + Social Icons */}
-            <div data-gsap="footer-col" className="lg:col-span-4">
+            <div data-gsap="footer-col" className="col-span-2 lg:col-span-4">
               <h3 className="text-[11.5px] font-extrabold tracking-[0.12em] uppercase text-white mb-4">
                 GET IN TOUCH
               </h3>
@@ -2705,14 +2934,16 @@ export default function App() {
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 12 }}
               transition={{ duration: 0.34, ease: AUTO_EASE }}
-              className="bg-[#141412] text-white border border-white/10 rounded-2xl max-w-2xl w-full overflow-hidden shadow-2xl"
+              className="bg-[#141412] text-white border border-white/10 rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto shadow-2xl"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="grid grid-cols-1 sm:grid-cols-12">
-                <div className="sm:col-span-5 bg-black relative min-h-[260px] overflow-hidden">
+                <div className="sm:col-span-5 bg-black relative min-h-[200px] sm:min-h-[260px] overflow-hidden">
                   <img
-                    src={currentPage === 'services' ? selectedService.servicePageImage4k : selectedService.image4k}
+                    src={cachedSrc(currentPage === 'services' ? selectedService.servicePageImage4k : selectedService.image4k)}
                     alt={selectedService.title}
+                    loading="eager"
+                    decoding="async"
                     referrerPolicy="no-referrer"
                     className="w-full h-full object-cover"
                   />
@@ -2822,7 +3053,7 @@ export default function App() {
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 12 }}
               transition={{ duration: 0.34, ease: AUTO_EASE }}
-              className="bg-[#141412] text-white border border-white/10 rounded-2xl max-w-lg w-full p-6 sm:p-8 shadow-2xl"
+              className="bg-[#141412] text-white border border-white/10 rounded-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-5 sm:p-8 shadow-2xl"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="flex items-center justify-between">
@@ -2992,7 +3223,7 @@ export default function App() {
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 12 }}
               transition={{ duration: 0.34, ease: AUTO_EASE }}
-              className="bg-[#141412] text-white border border-white/10 rounded-2xl max-w-3xl w-full overflow-hidden shadow-2xl"
+              className="bg-[#141412] text-white border border-white/10 rounded-2xl max-w-3xl w-full max-h-[90vh] overflow-y-auto shadow-2xl"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="flex items-center justify-between px-6 py-4 border-b border-white/10">
@@ -3014,8 +3245,10 @@ export default function App() {
 
               <div className="relative aspect-video bg-black overflow-hidden">
                 <img
-                  src="/src/assets/images/garage_wrapped_car_4k_1796704444315.jpg"
+                  src={cachedSrc('/src/assets/images/garage_wrapped_car_4k_1796704444315.jpg')}
                   alt="4K Bar Nunn Customs Detailing Bay Showcase"
+                  loading="eager"
+                  decoding="async"
                   referrerPolicy="no-referrer"
                   className="w-full h-full object-cover"
                 />
@@ -3056,14 +3289,16 @@ export default function App() {
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 12 }}
               transition={{ duration: 0.34, ease: AUTO_EASE }}
-              className="bg-[#141412] text-white border border-white/10 rounded-2xl max-w-3xl w-full overflow-hidden shadow-2xl"
+              className="bg-[#141412] text-white border border-white/10 rounded-2xl max-w-3xl w-full max-h-[90vh] overflow-y-auto shadow-2xl"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="grid grid-cols-1 md:grid-cols-12">
                 <div className="md:col-span-6 bg-white p-4 flex items-center justify-center">
                   <img
-                    src="/src/assets/images/exploded_wrap_car_4k_1796704442551.jpg"
+                    src={cachedSrc('/src/assets/images/exploded_wrap_car_4k_1796704442551.jpg')}
                     alt="4K Exploded Wrap Assembly Diagram"
+                    loading="eager"
+                    decoding="async"
                     referrerPolicy="no-referrer"
                     className="w-full h-auto object-contain blend-white"
                   />

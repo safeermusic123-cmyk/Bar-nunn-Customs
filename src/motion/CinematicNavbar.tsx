@@ -45,7 +45,7 @@ export function CinematicNavbar({
   return (
     <>
       <motion.div
-        className="absolute top-0 inset-x-0 z-40 w-full px-6 sm:px-10 lg:px-[5vw] pt-5"
+        className="absolute top-0 inset-x-0 z-40 w-full px-4 sm:px-10 lg:px-[5vw] pt-3.5 sm:pt-5"
         initial={
           prefersReduced
             ? false
@@ -54,7 +54,7 @@ export function CinematicNavbar({
         animate={{ clipPath: 'inset(0% 0% 0% 0%)', opacity: 1 }}
         transition={{ duration: 0.68, ease: AUTO_EASE }}
       >
-        <header className="flex items-center justify-between gap-6 sm:gap-8 py-2">
+        <header className="flex items-center justify-between gap-2 sm:gap-8 py-1.5 sm:py-2">
           {/* Zone 1: Brand Wordmark — Horizontal Clip-Path Reveal */}
           <motion.a
             href="#home"
@@ -70,10 +70,10 @@ export function CinematicNavbar({
             animate={{ clipPath: 'inset(0% 0% 0% 0%)', x: 0, opacity: 1 }}
             transition={{ duration: 0.72, delay: 0.14, ease: AUTO_EASE }}
             whileHover={prefersReduced ? undefined : { x: 2 }}
-            className={`font-display text-[26px] sm:text-[28px] tracking-[0.03em] whitespace-nowrap shrink-0 flex items-center gap-1.5 transition-colors duration-300 ${
+            className={`font-display text-[20px] sm:text-[26px] md:text-[28px] tracking-[0.03em] whitespace-nowrap shrink-0 flex items-center gap-1.5 transition-colors duration-300 ${
               isLightHero
                 ? 'text-[#141412]'
-                : 'text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.85)]'
+                : 'text-white [text-shadow:0_2px_10px_rgba(0,0,0,0.85)]'
             }`}
           >
             <span>BAR NUNN CUSTOMS</span>
@@ -86,7 +86,7 @@ export function CinematicNavbar({
             className={`hidden md:flex items-center gap-7 lg:gap-9 text-[12px] tracking-[0.12em] uppercase font-semibold transition-colors duration-300 ${
               isLightHero
                 ? 'text-[#2A2826]'
-                : 'text-white/95 drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)]'
+                : 'text-white/95 [text-shadow:0_2px_8px_rgba(0,0,0,0.85)]'
             }`}
           >
             {NAV_ITEMS.map((item, idx) => {
@@ -121,7 +121,7 @@ export function CinematicNavbar({
                       {/* Dual-layer sliding text roll on hover */}
                       <span className="relative block overflow-hidden h-[1.25em] leading-[1.25em]">
                         <motion.span
-                          className="block will-change-transform"
+                          className="block"
                           animate={{
                             y: isHovered && !prefersReduced ? '-100%' : '0%',
                           }}
@@ -131,7 +131,7 @@ export function CinematicNavbar({
                         </motion.span>
                         <motion.span
                           aria-hidden="true"
-                          className={`block absolute left-0 top-full will-change-transform ${
+                          className={`block absolute left-0 top-full ${
                             isLightHero ? 'text-[#141412] font-bold' : 'text-[#9AD519] font-bold'
                           }`}
                           animate={{
@@ -176,7 +176,7 @@ export function CinematicNavbar({
           </nav>
 
           {/* Zone 3: Right-Side Primary Action CTA + Mobile Toggle */}
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             <motion.button
               type="button"
               onClick={onOpenQuote}
@@ -185,10 +185,10 @@ export function CinematicNavbar({
               transition={{ duration: 0.54, delay: 0.5, ease: AUTO_EASE }}
               whileHover={prefersReduced ? undefined : { scale: 1.03 }}
               whileTap={prefersReduced ? undefined : { scale: 0.96 }}
-              className={`group relative overflow-hidden border text-[11px] font-bold tracking-[0.13em] uppercase px-5 py-2.5 inline-flex items-center gap-2.5 whitespace-nowrap shrink-0 transition-colors duration-250 cursor-pointer backdrop-blur-xs shadow-md ${
+              className={`group relative overflow-hidden border text-[10px] sm:text-[11px] font-bold tracking-[0.11em] sm:tracking-[0.13em] uppercase px-3 sm:px-5 py-2 sm:py-2.5 hidden md:inline-flex items-center gap-1.5 sm:gap-2.5 whitespace-nowrap shrink-0 transition-colors duration-250 cursor-pointer shadow-md ${
                 isLightHero
                   ? 'border-white/80 bg-[#141412]/85 lg:bg-black/60 text-white hover:border-[#9AD519] hover:text-[#111211]'
-                  : 'border-white/80 bg-black/55 text-white hover:border-[#9AD519] hover:text-[#111211]'
+                  : 'border-white/80 bg-black/60 text-white hover:border-[#9AD519] hover:text-[#111211]'
               }`}
             >
               {/* Directional neon-lime hover wipe layer */}
@@ -197,10 +197,10 @@ export function CinematicNavbar({
                 className="absolute inset-0 bg-[#9AD519] -translate-x-[102%] group-hover:translate-x-0 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
               />
               <span className="relative z-10">GET A QUOTE</span>
-              <ArrowRight className="relative z-10 w-3.5 h-3.5 stroke-[2.2] transition-transform duration-200 group-hover:translate-x-1" />
+              <ArrowRight className="relative z-10 w-3 h-3 sm:w-3.5 sm:h-3.5 stroke-[2.2] transition-transform duration-200 group-hover:translate-x-1" />
             </motion.button>
 
-            {/* Mobile Hamburger Button (shown only on < md) */}
+            {/* Mobile Hamburger Button (shown only on < md, >= 44px touch target) */}
             <motion.button
               type="button"
               onClick={() => setMobileOpen((prev) => !prev)}
@@ -210,10 +210,10 @@ export function CinematicNavbar({
               animate={{ opacity: 1, scale: 1 }}
               transition={{ duration: 0.45, delay: 0.52, ease: AUTO_EASE }}
               whileTap={prefersReduced ? undefined : { scale: 0.92 }}
-              className={`md:hidden w-10 h-10 flex items-center justify-center border cursor-pointer transition-colors ${
+              className={`md:hidden w-11 h-11 flex items-center justify-center border cursor-pointer transition-colors ${
                 isLightHero
-                  ? 'border-[#141412]/30 bg-white/80 text-[#141412]'
-                  : 'border-white/50 bg-black/55 text-white'
+                  ? 'border-[#141412]/35 bg-white/85 text-[#141412]'
+                  : 'border-white/55 bg-black/60 text-white'
               }`}
             >
               {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
@@ -305,24 +305,6 @@ export function CinematicNavbar({
                 </nav>
               </div>
 
-              <motion.div
-                initial={prefersReduced ? false : { opacity: 0, y: 16 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.45, delay: 0.38, ease: AUTO_EASE }}
-                className="pt-6 border-t border-white/10"
-              >
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMobileOpen(false);
-                    onOpenQuote();
-                  }}
-                  className="w-full bg-[#9AD519] hover:bg-[#a9e822] text-[#0B0C0B] font-extrabold text-[12px] tracking-[0.14em] uppercase py-3.5 px-6 inline-flex items-center justify-center gap-2.5 cursor-pointer"
-                >
-                  <span>GET A QUOTE</span>
-                  <ArrowRight className="w-4 h-4 stroke-[2.4]" />
-                </button>
-              </motion.div>
             </motion.aside>
           </motion.div>
         )}

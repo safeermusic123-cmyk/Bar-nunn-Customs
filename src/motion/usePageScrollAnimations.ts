@@ -4,22 +4,29 @@ import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import type { PageId } from './CinematicNavbar';
 
 gsap.registerPlugin(ScrollTrigger);
+ScrollTrigger.config({
+  limitCallbacks: true,
+  ignoreMobileResize: true,
+});
 
-const CLIP_DIRECTIONS: Record<string, string> = {
+const CLIP_FROM: Record<string, string> = {
   right: 'inset(0% 0% 0% 100%)',
   left: 'inset(0% 100% 0% 0%)',
   up: 'inset(100% 0% 0% 0%)',
   down: 'inset(0% 0% 100% 0%)',
-  diagonal: 'polygon(100% 0%, 100% 0%, 100% 100%, 100% 100%)',
+  diagonal: 'inset(100% 0% 0% 100%)',
 };
+const CLIP_FULL = 'inset(0% 0% 0% 0%)';
 
 /**
- * True scroll-scrubbed GSAP + ScrollTrigger choreography across all 4 pages
- * and the shared footer. Every individual text line, eyebrow, paragraph, bullet,
- * form field, card, and image animates directly in sync with scroll progress
- * (both scrolling down and scrolling back up) with slow, weighted easing.
- * All 5 service showcases on the Services page share the same smooth desktop
- * pinned scroll sequence.
+ * Bidirectional scroll-scrubbed GSAP + ScrollTrigger choreography across all
+ * 4 pages and the shared footer.
+ *
+ * - Restores directional masked clip-path curtain reveals + slow zoom inertia.
+ * - Slow, silky `1.4–1.85` scrub inertia synchronized with Lenis smooth scroll.
+ * - Automatic `IntersectionObserver` pauses offscreen 1080p `<video>` streams.
+ * - Services 01–05 reveal full heading & body copy cleanly during approach so text
+ *   is always 100% legible on both desktop and mobile while pinned showcases glide smoothly.
  */
 export function usePageScrollAnimations(
   containerRef: RefObject<HTMLDivElement | null>,
@@ -30,12 +37,36 @@ export function usePageScrollAnimations(
     const root = containerRef.current;
     if (!root) return;
 
+    // Auto-pause offscreen 1080p videos to keep scrolling smooth on desktop and mobile
+    const videos = Array.from(root.querySelectorAll<HTMLVideoElement>('video'));
+    let videoObserver: IntersectionObserver | null = null;
+    if (typeof IntersectionObserver !== 'undefined' && videos.length > 0) {
+      videoObserver = new IntersectionObserver(
+        (entries) => {
+          entries.forEach((entry) => {
+            const vid = entry.target as HTMLVideoElement;
+            if (entry.isIntersecting) {
+              if (vid.paused) {
+                vid.play().catch(() => {});
+              }
+            } else if (!vid.paused) {
+              vid.pause();
+            }
+          });
+        },
+        { rootMargin: '220px 0px', threshold: 0.01 }
+      );
+      videos.forEach((v) => videoObserver?.observe(v));
+    }
+
     const prefersReduced =
       typeof window !== 'undefined' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     if (prefersReduced) {
-      return;
+      return () => {
+        videoObserver?.disconnect();
+      };
     }
 
     const rafId = window.requestAnimationFrame(() => {
@@ -43,13 +74,28 @@ export function usePageScrollAnimations(
     });
     const settleTimer = window.setTimeout(() => {
       ScrollTrigger.refresh();
-    }, 640);
+    }, 520);
+
+    // Ensure ScrollTrigger recalculates whenever an uncached image finishes loading
+    let imgRefreshTimer: number | null = null;
+    const handleImageLoad = () => {
+      if (imgRefreshTimer !== null) {
+        window.clearTimeout(imgRefreshTimer);
+      }
+      imgRefreshTimer = window.setTimeout(() => {
+        ScrollTrigger.refresh();
+      }, 80);
+    };
+    const pendingImages = Array.from(root.querySelectorAll<HTMLImageElement>('img')).filter(
+      (img) => !img.complete
+    );
+    pendingImages.forEach((img) => img.addEventListener('load', handleImageLoad, { once: true }));
 
     const ctx = gsap.context(() => {
       const mm = gsap.matchMedia();
 
       // =====================================================================
-      // 1. UNIVERSAL HERO VIDEO & INDIVIDUAL HERO TEXT SCROLL SCRUB (All 4 pages)
+      // 1. UNIVERSAL HERO VIDEO & HERO CONTENT PARALLAX (Desktop, GPU-only)
       // =====================================================================
       mm.add('(min-width: 768px)', () => {
         const heroVideos = gsap.utils.toArray<HTMLElement>('[data-gsap="hero-video"]');
@@ -60,20 +106,21 @@ export function usePageScrollAnimations(
             vid,
             { scale: 1.0, yPercent: 0 },
             {
-              scale: 1.12,
-              yPercent: 10,
+              scale: 1.07,
+              yPercent: 7,
               ease: 'none',
+              force3D: true,
               scrollTrigger: {
                 trigger: heroSection,
                 start: 'top top',
                 end: 'bottom top',
-                scrub: 1.85,
+                scrub: 1.55,
               },
             }
           );
         });
 
-        // Gentle vertical-only parallax glide on the hero content wrapper (never conflicts with Motion mount opacity)
+        // Vertical-only parallax glide on hero content wrapper (never conflicts with Motion mount opacity)
         const heroContentBlocks = gsap.utils.toArray<HTMLElement>('[data-gsap="hero-content"]');
         heroContentBlocks.forEach((container) => {
           const heroSection = container.closest('section, #home');
@@ -82,13 +129,14 @@ export function usePageScrollAnimations(
             container,
             { y: 0 },
             {
-              y: -40,
+              y: -36,
               ease: 'none',
+              force3D: true,
               scrollTrigger: {
                 trigger: heroSection,
                 start: 'top top',
                 end: 'bottom top',
-                scrub: 1.65,
+                scrub: 1.55,
               },
             }
           );
@@ -97,24 +145,22 @@ export function usePageScrollAnimations(
 
       // =====================================================================
       // 2. INDIVIDUAL SCROLL-SCRUBBED TEXT ANIMATIONS (EVERY TEXT ELEMENT)
-      //    Each eyebrow, headline line, paragraph, bullet, detail & field has
-      //    its own independent ScrollTrigger with scrub so scrolling up & down
-      //    smoothly drives every single text block individually.
       // =====================================================================
       const eyebrows = gsap.utils.toArray<HTMLElement>('[data-gsap="eyebrow"]');
       eyebrows.forEach((el) => {
         gsap.fromTo(
           el,
-          { x: -34, opacity: 0 },
+          { x: -24, opacity: 0 },
           {
             x: 0,
             opacity: 1,
             ease: 'power2.out',
+            force3D: true,
             scrollTrigger: {
               trigger: el,
               start: 'top 96%',
-              end: 'top 66%',
-              scrub: 1.35,
+              end: 'top 72%',
+              scrub: 1.4,
             },
           }
         );
@@ -124,16 +170,17 @@ export function usePageScrollAnimations(
       serviceNums.forEach((el) => {
         gsap.fromTo(
           el,
-          { x: -28, opacity: 0 },
+          { x: -22, opacity: 0 },
           {
             x: 0,
             opacity: 1,
             ease: 'power2.out',
+            force3D: true,
             scrollTrigger: {
               trigger: el,
               start: 'top 96%',
-              end: 'top 66%',
-              scrub: 1.35,
+              end: 'top 72%',
+              scrub: 1.4,
             },
           }
         );
@@ -147,10 +194,11 @@ export function usePageScrollAnimations(
           {
             scaleX: 1,
             ease: 'power2.out',
+            force3D: true,
             scrollTrigger: {
               trigger: el,
               start: 'top 95%',
-              end: 'top 64%',
+              end: 'top 70%',
               scrub: 1.4,
             },
           }
@@ -162,16 +210,17 @@ export function usePageScrollAnimations(
         const triggerEl = el.parentElement || el;
         gsap.fromTo(
           el,
-          { yPercent: 112, opacity: 0.05 },
+          { yPercent: 105, opacity: 0.05 },
           {
             yPercent: 0,
             opacity: 1,
             ease: 'power3.out',
+            force3D: true,
             scrollTrigger: {
               trigger: triggerEl,
               start: 'top 96%',
-              end: 'top 62%',
-              scrub: 1.45,
+              end: 'top 68%',
+              scrub: 1.55,
             },
           }
         );
@@ -181,15 +230,16 @@ export function usePageScrollAnimations(
       paragraphs.forEach((el) => {
         gsap.fromTo(
           el,
-          { y: 40, opacity: 0 },
+          { y: 28, opacity: 0 },
           {
             y: 0,
             opacity: 1,
             ease: 'power2.out',
+            force3D: true,
             scrollTrigger: {
               trigger: el,
               start: 'top 97%',
-              end: 'top 66%',
+              end: 'top 72%',
               scrub: 1.4,
             },
           }
@@ -200,50 +250,46 @@ export function usePageScrollAnimations(
       bullets.forEach((el) => {
         gsap.fromTo(
           el,
-          { x: -30, opacity: 0 },
+          { x: -20, opacity: 0 },
           {
             x: 0,
             opacity: 1,
             ease: 'power2.out',
+            force3D: true,
             scrollTrigger: {
               trigger: el,
               start: 'top 97%',
-              end: 'top 68%',
-              scrub: 1.35,
+              end: 'top 74%',
+              scrub: 1.4,
             },
           }
         );
       });
 
       // =====================================================================
-      // 3. DIRECTIONAL SCROLL-SCRUBBED IMAGE & VIDEO REVEALS + ZOOM
+      // 3. DIRECTIONAL MASKED CLIP-PATH IMAGE & VIDEO REVEALS + SLOW ZOOM
       // =====================================================================
       const mediaReveals = gsap.utils.toArray<HTMLElement>('[data-gsap="media-reveal"]');
       mediaReveals.forEach((wrapper) => {
         const dir = wrapper.dataset.revealDir || 'up';
-        const fromClip = CLIP_DIRECTIONS[dir] || CLIP_DIRECTIONS.up;
-        const toClip =
-          dir === 'diagonal'
-            ? 'polygon(0% 0%, 100% 0%, 100% 100%, 0% 100%)'
-            : 'inset(0% 0% 0% 0%)';
+        const fromClip = CLIP_FROM[dir] || CLIP_FROM.up;
         const innerMedia = wrapper.querySelector<HTMLElement>('img, video');
 
         const tl = gsap.timeline({
           scrollTrigger: {
             trigger: wrapper,
-            start: 'top 96%',
+            start: 'top 95%',
             end: 'top 46%',
-            scrub: 1.6,
+            scrub: 1.65,
           },
         });
 
         tl.fromTo(
           wrapper,
-          { clipPath: fromClip, opacity: 0.25 },
+          { clipPath: fromClip },
           {
-            clipPath: toClip,
-            opacity: 1,
-            ease: 'power2.out',
+            clipPath: CLIP_FULL,
+            ease: 'power3.out',
           },
           0
         );
@@ -251,10 +297,11 @@ export function usePageScrollAnimations(
         if (innerMedia) {
           tl.fromTo(
             innerMedia,
-            { scale: 1.16 },
+            { scale: 1.14 },
             {
               scale: 1.0,
-              ease: 'power2.out',
+              ease: 'power3.out',
+              force3D: true,
             },
             0
           );
@@ -267,18 +314,19 @@ export function usePageScrollAnimations(
       mm.add('(min-width: 1024px)', () => {
         const parallaxItems = gsap.utils.toArray<HTMLElement>('[data-gsap="parallax-media"]');
         parallaxItems.forEach((el) => {
-          const speed = Number(el.dataset.parallaxSpeed || '32');
+          const speed = Number(el.dataset.parallaxSpeed || '24');
           gsap.fromTo(
             el,
-            { y: -speed * 0.55 },
+            { y: -speed * 0.5 },
             {
-              y: speed * 0.55,
+              y: speed * 0.5,
               ease: 'none',
+              force3D: true,
               scrollTrigger: {
                 trigger: el,
                 start: 'top bottom',
                 end: 'bottom top',
-                scrub: 2.0,
+                scrub: 1.75,
               },
             }
           );
@@ -290,53 +338,154 @@ export function usePageScrollAnimations(
       // =====================================================================
 
       if (currentPage === 'home') {
-        // Home Services Preview: 5 tilted cards scrubbing individually with alternating glide
+        const servicesSection = root.querySelector<HTMLElement>('#services');
         const homeCards = gsap.utils.toArray<HTMLElement>('[data-gsap="home-service-card"]');
-        homeCards.forEach((card, i) => {
-          const fromY = i % 2 === 0 ? 78 : -48;
-          const img = card.querySelector('img');
-          const tl = gsap.timeline({
+
+        // Distinct slow, smooth entrance profile for each of the 5 Home service cards
+        const cardChoreography = [
+          // 1. Vinyl Wraps: diagonal rise from bottom-left + upward curtain wipe
+          { x: -46, y: 92, rotation: -10, scale: 0.88, clipFrom: 'inset(100% 0% 0% 0%)', imgScale: 1.22 },
+          // 2. PPF: float down from upper-left with counter-tilt + downward curtain wipe
+          { x: -16, y: -76, rotation: 9, scale: 0.9, clipFrom: 'inset(0% 0% 100% 0%)', imgScale: 1.2 },
+          // 3. Custom Graphics: dramatic center rise + vertical center-out iris reveal
+          { x: 0, y: 112, rotation: 0, scale: 0.82, clipFrom: 'inset(50% 0% 50% 0%)', imgScale: 1.24 },
+          // 4. Powder Coating: sweep down from upper-right + left-to-right curtain wipe
+          { x: 24, y: -70, rotation: -9, scale: 0.9, clipFrom: 'inset(0% 100% 0% 0%)', imgScale: 1.2 },
+          // 5. Ceramic Coating: diagonal rise from bottom-right + right-to-left curtain wipe
+          { x: 48, y: 96, rotation: 10, scale: 0.88, clipFrom: 'inset(0% 0% 0% 100%)', imgScale: 1.22 },
+        ];
+
+        // Desktop / Tablet: Coordinated sweeping 5-card choreography with slow, silky scrub
+        mm.add('(min-width: 768px)', () => {
+          if (!servicesSection || !homeCards.length) return;
+
+          const cardsTl = gsap.timeline({
             scrollTrigger: {
-              trigger: card,
-              start: `top ${98 - i * 1.5}%`,
-              end: `top ${52 - i * 1.5}%`,
-              scrub: 1.55,
+              trigger: servicesSection,
+              start: 'top 90%',
+              end: 'center 42%',
+              scrub: 1.85,
             },
           });
 
-          tl.fromTo(
-            card,
-            { y: fromY, opacity: 0, scale: 0.9 },
-            { y: 0, opacity: 1, scale: 1, ease: 'power2.out' },
-            0
-          );
+          homeCards.forEach((card, i) => {
+            const cfg = cardChoreography[i % cardChoreography.length];
+            const innerCard = card.firstElementChild as HTMLElement | null;
+            const img = card.querySelector<HTMLElement>('img');
+            const offset = i * 0.16;
 
-          if (img) {
-            tl.fromTo(
-              img,
-              { scale: 1.18 },
-              { scale: 1.0, ease: 'power2.out' },
-              0
+            cardsTl.fromTo(
+              card,
+              {
+                x: cfg.x,
+                y: cfg.y,
+                rotation: cfg.rotation,
+                scale: cfg.scale,
+                opacity: 0,
+              },
+              {
+                x: 0,
+                y: 0,
+                rotation: 0,
+                scale: 1,
+                opacity: 1,
+                duration: 0.95,
+                ease: 'power3.out',
+                force3D: true,
+              },
+              offset
             );
-          }
+
+            if (innerCard) {
+              cardsTl.fromTo(
+                innerCard,
+                { clipPath: cfg.clipFrom },
+                {
+                  clipPath: CLIP_FULL,
+                  duration: 0.9,
+                  ease: 'power3.out',
+                },
+                offset + 0.04
+              );
+            }
+
+            if (img) {
+              cardsTl.fromTo(
+                img,
+                { scale: cfg.imgScale },
+                {
+                  scale: 1.0,
+                  duration: 1.05,
+                  ease: 'power3.out',
+                  force3D: true,
+                },
+                offset + 0.04
+              );
+            }
+          });
         });
 
-        // Home Reviews Dark Rounded Card scrubbed entrance
+        // Mobile (< 768px): Individual unique per-card scroll reveals as each enters view
+        mm.add('(max-width: 767px)', () => {
+          homeCards.forEach((card, i) => {
+            const cfg = cardChoreography[i % cardChoreography.length];
+            const innerCard = card.firstElementChild as HTMLElement | null;
+            const img = card.querySelector<HTMLElement>('img');
+            const mobileFromX = i === 4 ? 0 : i % 2 === 0 ? -28 : 28;
+            const mobileFromY = i === 4 ? 54 : 44;
+
+            const tl = gsap.timeline({
+              scrollTrigger: {
+                trigger: card,
+                start: 'top 95%',
+                end: 'top 56%',
+                scrub: 1.5,
+              },
+            });
+
+            tl.fromTo(
+              card,
+              { x: mobileFromX, y: mobileFromY, scale: 0.92, opacity: 0 },
+              { x: 0, y: 0, scale: 1, opacity: 1, ease: 'power3.out', force3D: true },
+              0
+            );
+
+            if (innerCard) {
+              tl.fromTo(
+                innerCard,
+                { clipPath: cfg.clipFrom },
+                { clipPath: CLIP_FULL, ease: 'power3.out' },
+                0
+              );
+            }
+
+            if (img) {
+              tl.fromTo(
+                img,
+                { scale: 1.16 },
+                { scale: 1.0, ease: 'power3.out', force3D: true },
+                0
+              );
+            }
+          });
+        });
+
         const reviewBanner = root.querySelector<HTMLElement>('[data-gsap="reviews-banner"]');
         if (reviewBanner) {
           gsap.fromTo(
             reviewBanner,
-            { y: 54, scale: 0.94, opacity: 0.15 },
+            { y: 46, scale: 0.96, opacity: 0.15 },
             {
               y: 0,
               scale: 1,
               opacity: 1,
-              ease: 'power2.out',
+              ease: 'power3.out',
+              force3D: true,
               scrollTrigger: {
                 trigger: reviewBanner,
-                start: 'top 96%',
-                end: 'top 56%',
-                scrub: 1.55,
+                start: 'top 95%',
+                end: 'top 55%',
+                scrub: 1.65,
               },
             }
           );
@@ -344,56 +493,83 @@ export function usePageScrollAnimations(
       }
 
       if (currentPage === 'services') {
-        // -------------------------------------------------------------------
-        // A. 5-COLUMN SERVICES STRIP (Sits right below the 90vh hero so every
-        //    column's number, heading, description & 4K image animate with scroll)
-        // -------------------------------------------------------------------
-        const stripCols = gsap.utils.toArray<HTMLElement>('[data-gsap="service-strip-col"]');
-        stripCols.forEach((col, i) => {
-          const num = col.querySelector<HTMLElement>('[data-gsap="strip-num"]');
-          const heading = col.querySelector<HTMLElement>('h3');
-          const desc = col.querySelector<HTMLElement>('p');
-          const imgWrap = col.querySelector<HTMLElement>('[data-gsap="strip-img-wrap"]');
-          const img = col.querySelector<HTMLElement>('img');
+        // A. 5-COLUMN SERVICES STRIP (Desktop only — sweeping 01→05 cascade + upward curtain reveal)
+        mm.add('(min-width: 1024px)', () => {
+          const stripSection = root.querySelector<HTMLElement>('#services-columns-strip');
+          const stripCols = gsap.utils.toArray<HTMLElement>('[data-gsap="service-strip-col"]');
 
-          const tl = gsap.timeline({
-            scrollTrigger: {
-              trigger: col,
-              start: `top ${97 - i * 2}%`,
-              end: `top ${42 - i * 2}%`,
-              scrub: 1.5,
-            },
-          });
+          if (stripSection && stripCols.length) {
+            const stripTl = gsap.timeline({
+              scrollTrigger: {
+                trigger: stripSection,
+                start: 'top 92%',
+                end: 'top 18%',
+                scrub: 1.55,
+              },
+            });
 
-          if (num) {
-            tl.fromTo(num, { y: -24, opacity: 0 }, { y: 0, opacity: 1, duration: 0.35, ease: 'power2.out' }, 0);
-          }
-          if (heading) {
-            tl.fromTo(heading, { y: 34, opacity: 0 }, { y: 0, opacity: 1, duration: 0.45, ease: 'power2.out' }, 0.12);
-          }
-          if (desc) {
-            tl.fromTo(desc, { y: 28, opacity: 0 }, { y: 0, opacity: 1, duration: 0.45, ease: 'power2.out' }, 0.24);
-          }
-          if (imgWrap) {
-            tl.fromTo(
-              imgWrap,
-              { clipPath: 'inset(100% 0% 0% 0%)', opacity: 0.3 },
-              { clipPath: 'inset(0% 0% 0% 0%)', opacity: 1, duration: 0.65, ease: 'power2.out' },
-              0.2
-            );
-          }
-          if (img) {
-            tl.fromTo(img, { scale: 1.18 }, { scale: 1.0, duration: 0.75, ease: 'power2.out' }, 0.2);
+            stripCols.forEach((col, i) => {
+              const offset = i * 0.16;
+              const num = col.querySelector<HTMLElement>('[data-gsap="strip-num"]');
+              const heading = col.querySelector<HTMLElement>('h3');
+              const desc = col.querySelector<HTMLElement>('p');
+              const imgWrap = col.querySelector<HTMLElement>('[data-gsap="strip-img-wrap"]');
+              const img = col.querySelector<HTMLElement>('img');
+
+              stripTl.fromTo(
+                col,
+                { y: 76, opacity: 0 },
+                { y: 0, opacity: 1, duration: 0.65, ease: 'power3.out', force3D: true },
+                offset
+              );
+
+              if (num) {
+                stripTl.fromTo(
+                  num,
+                  { x: -18, opacity: 0 },
+                  { x: 0, opacity: 1, duration: 0.35, ease: 'power2.out', force3D: true },
+                  offset + 0.08
+                );
+              }
+              if (heading) {
+                stripTl.fromTo(
+                  heading,
+                  { y: 28, opacity: 0 },
+                  { y: 0, opacity: 1, duration: 0.45, ease: 'power3.out', force3D: true },
+                  offset + 0.14
+                );
+              }
+              if (desc) {
+                stripTl.fromTo(
+                  desc,
+                  { y: 20, opacity: 0 },
+                  { y: 0, opacity: 1, duration: 0.45, ease: 'power2.out', force3D: true },
+                  offset + 0.2
+                );
+              }
+              if (imgWrap) {
+                stripTl.fromTo(
+                  imgWrap,
+                  { clipPath: 'inset(100% 0% 0% 0%)' },
+                  { clipPath: 'inset(0% 0% 0% 0%)', duration: 0.72, ease: 'power3.out' },
+                  offset + 0.16
+                );
+              }
+              if (img) {
+                stripTl.fromTo(
+                  img,
+                  { scale: 1.18, y: 24 },
+                  { scale: 1.0, y: 0, duration: 0.78, ease: 'power3.out', force3D: true },
+                  offset + 0.16
+                );
+              }
+            });
           }
         });
 
-        // -------------------------------------------------------------------
-        // B. ALL 5 SERVICE SHOWCASES (01, 02, 03, 04, 05) — IDENTICAL SMOOTH
-        //    PINNED SCROLL-SCRUBBED CHOREOGRAPHY ON DESKTOP (LIKE SERVICE 02)
-        // -------------------------------------------------------------------
+        // B. ALL 5 SERVICE SHOWCASES (01–05) — IDENTICAL SMOOTH GPU PINNED SEQUENCE
         const pinnedServices = gsap.utils.toArray<HTMLElement>('[data-gsap="pinned-service"]');
 
-        // Desktop: 2-phase silky approach + center-pinned cinematic showcase
         mm.add('(min-width: 1024px)', () => {
           pinnedServices.forEach((section) => {
             const side = section.dataset.visualSide || 'right';
@@ -405,25 +581,25 @@ export function usePageScrollAnimations(
             const copies = section.querySelectorAll<HTMLElement>('[data-gsap="service-stage-copy"]');
             const items = section.querySelectorAll<HTMLElement>('[data-gsap="service-stage-item"]');
 
-            const fromClip = side === 'left' ? CLIP_DIRECTIONS.left : CLIP_DIRECTIONS.right;
-            const startX = side === 'left' ? -4 : 4;
-            const endX = side === 'left' ? 2.5 : -2.5;
+            const visualFromClip = side === 'left' ? CLIP_FROM.left : CLIP_FROM.right;
+            const startX = side === 'left' ? -2.5 : 2.5;
+            const endX = side === 'left' ? 1.5 : -1.5;
 
-            // Phase 1: Smooth Approach Scrub (as section enters viewport toward center)
+            // Phase 1: Approach Scrub — masked curtain visual reveal + number, rule, headline & crisp body copy
             const approachTl = gsap.timeline({
               scrollTrigger: {
                 trigger: section,
                 start: 'top 94%',
                 end: 'center center',
-                scrub: 1.45,
+                scrub: 1.6,
               },
             });
 
             if (visualWrap) {
               approachTl.fromTo(
                 visualWrap,
-                { clipPath: fromClip, opacity: 0.25 },
-                { clipPath: 'inset(0% 0% 0% 0%)', opacity: 1, ease: 'power2.out', duration: 0.9 },
+                { clipPath: visualFromClip },
+                { clipPath: CLIP_FULL, ease: 'power3.out', duration: 0.9 },
                 0
               );
             }
@@ -431,9 +607,9 @@ export function usePageScrollAnimations(
             if (num) {
               approachTl.fromTo(
                 num,
-                { x: -26, opacity: 0 },
-                { x: 0, opacity: 1, ease: 'power2.out', duration: 0.45 },
-                0.05
+                { x: -22, opacity: 0 },
+                { x: 0, opacity: 1, ease: 'power2.out', duration: 0.4, force3D: true },
+                0.04
               );
             }
 
@@ -441,29 +617,38 @@ export function usePageScrollAnimations(
               approachTl.fromTo(
                 rule,
                 { scaleX: 0, transformOrigin: 'left center' },
-                { scaleX: 1, ease: 'power2.out', duration: 0.55 },
-                0.15
+                { scaleX: 1, ease: 'power2.out', duration: 0.5, force3D: true },
+                0.1
               );
             }
 
             if (lines.length) {
               approachTl.fromTo(
                 lines,
-                { yPercent: 112, opacity: 0.05 },
-                { yPercent: 0, opacity: 1, stagger: 0.14, ease: 'power3.out', duration: 0.65 },
-                0.15
+                { yPercent: 105, opacity: 0.05 },
+                { yPercent: 0, opacity: 1, stagger: 0.1, ease: 'power3.out', duration: 0.6, force3D: true },
+                0.12
               );
             }
 
-            // Phase 2: Pinned Cinematic Showcase Scrub (identical smoothness across all 5 services)
+            if (copies.length) {
+              approachTl.fromTo(
+                copies,
+                { y: 26, opacity: 0 },
+                { y: 0, opacity: 1, stagger: 0.12, ease: 'power2.out', duration: 0.55, force3D: true },
+                0.28
+              );
+            }
+
+            // Phase 2: Pinned Cinematic Showcase Scrub — smooth 4K visual glide + feature bullets/icons stagger
             const pinTl = gsap.timeline({
               scrollTrigger: {
                 trigger: section,
                 start: 'center center',
-                end: '+=68%',
+                end: '+=52%',
                 pin: true,
                 pinSpacing: true,
-                scrub: 1.6,
+                scrub: 1.65,
                 anticipatePin: 1,
               },
             });
@@ -471,36 +656,26 @@ export function usePageScrollAnimations(
             if (visualImg) {
               pinTl.fromTo(
                 visualImg,
-                { scale: 1.1, xPercent: startX },
-                { scale: 1.0, xPercent: endX, ease: 'none', duration: 1 },
+                { scale: 1.07, xPercent: startX },
+                { scale: 1.0, xPercent: endX, ease: 'none', duration: 1, force3D: true },
                 0
-              );
-            }
-
-            if (copies.length) {
-              pinTl.fromTo(
-                copies,
-                { y: 34, opacity: 0.18 },
-                { y: 0, opacity: 1, stagger: 0.18, ease: 'power2.out', duration: 0.55 },
-                0.04
               );
             }
 
             if (items.length) {
               pinTl.fromTo(
                 items,
-                { x: side === 'left' ? 30 : -26, opacity: 0.12 },
-                { x: 0, opacity: 1, stagger: 0.16, ease: 'power2.out', duration: 0.55 },
-                0.28
+                { y: 18, opacity: 0.2 },
+                { y: 0, opacity: 1, stagger: 0.14, ease: 'power2.out', duration: 0.5, force3D: true },
+                0.06
               );
             }
           });
         });
 
-        // Mobile / Tablet (< 1024px): Smooth individual scroll-scrubbed reveals without pinning
+        // Mobile / Tablet (< 1024px): Smooth GPU scroll-scrubbed reveals with generous early completion
         mm.add('(max-width: 1023px)', () => {
           pinnedServices.forEach((section) => {
-            const side = section.dataset.visualSide || 'right';
             const visualWrap = section.querySelector<HTMLElement>('[data-gsap="service-stage-visual"]');
             const visualImg = visualWrap?.querySelector<HTMLElement>('img') || null;
             const num = section.querySelector<HTMLElement>('[data-gsap="service-stage-num"]');
@@ -512,7 +687,7 @@ export function usePageScrollAnimations(
             if (visualWrap) {
               const vTl = gsap.timeline({
                 scrollTrigger: {
-                  trigger: visualWrap,
+                  trigger: section,
                   start: 'top 95%',
                   end: 'top 48%',
                   scrub: 1.4,
@@ -520,23 +695,24 @@ export function usePageScrollAnimations(
               });
               vTl.fromTo(
                 visualWrap,
-                { clipPath: side === 'left' ? CLIP_DIRECTIONS.left : CLIP_DIRECTIONS.right, opacity: 0.25 },
-                { clipPath: 'inset(0% 0% 0% 0%)', opacity: 1, ease: 'power2.out' },
+                { opacity: 0.72 },
+                { opacity: 1, ease: 'power2.out', force3D: true },
                 0
               );
               if (visualImg) {
-                vTl.fromTo(visualImg, { scale: 1.14 }, { scale: 1.0, ease: 'power2.out' }, 0);
+                vTl.fromTo(visualImg, { scale: 1.08 }, { scale: 1.0, ease: 'power2.out', force3D: true }, 0);
               }
             }
 
             if (num) {
               gsap.fromTo(
                 num,
-                { x: -24, opacity: 0 },
+                { x: -18, opacity: 0 },
                 {
                   x: 0,
                   opacity: 1,
-                  scrollTrigger: { trigger: num, start: 'top 95%', end: 'top 68%', scrub: 1.3 },
+                  force3D: true,
+                  scrollTrigger: { trigger: num, start: 'top 96%', end: 'top 74%', scrub: 1.4 },
                 }
               );
             }
@@ -547,7 +723,8 @@ export function usePageScrollAnimations(
                 { scaleX: 0, transformOrigin: 'left center' },
                 {
                   scaleX: 1,
-                  scrollTrigger: { trigger: rule, start: 'top 95%', end: 'top 66%', scrub: 1.3 },
+                  force3D: true,
+                  scrollTrigger: { trigger: rule, start: 'top 96%', end: 'top 74%', scrub: 1.4 },
                 }
               );
             }
@@ -555,11 +732,12 @@ export function usePageScrollAnimations(
             lines.forEach((line) => {
               gsap.fromTo(
                 line,
-                { yPercent: 112, opacity: 0.05 },
+                { yPercent: 105, opacity: 0.05 },
                 {
                   yPercent: 0,
                   opacity: 1,
-                  scrollTrigger: { trigger: line.parentElement || line, start: 'top 95%', end: 'top 62%', scrub: 1.35 },
+                  force3D: true,
+                  scrollTrigger: { trigger: line.parentElement || line, start: 'top 96%', end: 'top 72%', scrub: 1.4 },
                 }
               );
             });
@@ -567,11 +745,12 @@ export function usePageScrollAnimations(
             copies.forEach((copy) => {
               gsap.fromTo(
                 copy,
-                { y: 34, opacity: 0 },
+                { y: 22, opacity: 0 },
                 {
                   y: 0,
                   opacity: 1,
-                  scrollTrigger: { trigger: copy, start: 'top 96%', end: 'top 66%', scrub: 1.35 },
+                  force3D: true,
+                  scrollTrigger: { trigger: copy, start: 'top 97%', end: 'top 74%', scrub: 1.4 },
                 }
               );
             });
@@ -579,18 +758,18 @@ export function usePageScrollAnimations(
             items.forEach((item) => {
               gsap.fromTo(
                 item,
-                { y: 24, opacity: 0 },
+                { y: 18, opacity: 0 },
                 {
                   y: 0,
                   opacity: 1,
-                  scrollTrigger: { trigger: item, start: 'top 96%', end: 'top 70%', scrub: 1.3 },
+                  force3D: true,
+                  scrollTrigger: { trigger: item, start: 'top 97%', end: 'top 76%', scrub: 1.4 },
                 }
               );
             });
           });
         });
 
-        // Bottom CTA diagonal lime lines draw smoothly with scroll
         const ctaSlashes = gsap.utils.toArray<HTMLElement>('[data-gsap="cta-slash"]');
         ctaSlashes.forEach((slash, idx) => {
           gsap.fromTo(
@@ -599,11 +778,12 @@ export function usePageScrollAnimations(
             {
               scaleY: 1,
               ease: 'power2.out',
+              force3D: true,
               scrollTrigger: {
                 trigger: slash.closest('section'),
                 start: `top ${95 - idx * 4}%`,
-                end: 'top 52%',
-                scrub: 1.45,
+                end: 'top 56%',
+                scrub: 1.55,
               },
             }
           );
@@ -611,31 +791,30 @@ export function usePageScrollAnimations(
       }
 
       if (currentPage === 'gallery') {
-        // Gallery 6-Card Grid: individual scroll-scrubbed clip-path + image zoom + text glide
         const cardMedias = gsap.utils.toArray<HTMLElement>('[data-gsap="gallery-card-media"]');
         cardMedias.forEach((wrap) => {
           const dir = wrap.dataset.revealDir || 'up';
-          const fromClip = CLIP_DIRECTIONS[dir] || CLIP_DIRECTIONS.up;
+          const fromClip = CLIP_FROM[dir] || CLIP_FROM.up;
           const img = wrap.querySelector<HTMLElement>('img');
 
           const tl = gsap.timeline({
             scrollTrigger: {
               trigger: wrap,
-              start: 'top 96%',
+              start: 'top 95%',
               end: 'top 52%',
-              scrub: 1.45,
+              scrub: 1.6,
             },
           });
 
           tl.fromTo(
             wrap,
-            { clipPath: fromClip, opacity: 0.25 },
-            { clipPath: 'inset(0% 0% 0% 0%)', opacity: 1, ease: 'power2.out' },
+            { clipPath: fromClip },
+            { clipPath: CLIP_FULL, ease: 'power3.out' },
             0
           );
 
           if (img) {
-            tl.fromTo(img, { scale: 1.15 }, { scale: 1.0, ease: 'power2.out' }, 0);
+            tl.fromTo(img, { scale: 1.14 }, { scale: 1.0, ease: 'power3.out', force3D: true }, 0);
           }
         });
 
@@ -643,22 +822,22 @@ export function usePageScrollAnimations(
         cardTexts.forEach((el) => {
           gsap.fromTo(
             el,
-            { y: 22, opacity: 0 },
+            { y: 16, opacity: 0 },
             {
               y: 0,
               opacity: 1,
               ease: 'power2.out',
+              force3D: true,
               scrollTrigger: {
                 trigger: el.closest('.group') || el,
-                start: 'top 92%',
-                end: 'top 56%',
-                scrub: 1.35,
+                start: 'top 94%',
+                end: 'top 64%',
+                scrub: 1.4,
               },
             }
           );
         });
 
-        // Scroll-Scrubbed Count-Up Metrics (500+, 100%, 5+)
         const counters = gsap.utils.toArray<HTMLElement>('[data-gsap="count-up"]');
         counters.forEach((counter) => {
           const target = Number(counter.dataset.target || '0');
@@ -671,8 +850,8 @@ export function usePageScrollAnimations(
             scrollTrigger: {
               trigger: counter,
               start: 'top 95%',
-              end: 'top 54%',
-              scrub: 1.5,
+              end: 'top 60%',
+              scrub: 1.55,
             },
             onUpdate: () => {
               counter.textContent = `${Math.round(obj.val)}${suffix}`;
@@ -680,18 +859,18 @@ export function usePageScrollAnimations(
           });
         });
 
-        // Floating architectural lime corner squares subtle opposing parallax
         mm.add('(min-width: 768px)', () => {
           const accentSq = gsap.utils.toArray<HTMLElement>('[data-gsap="floating-accent"]');
           accentSq.forEach((sq, idx) => {
             gsap.to(sq, {
-              y: idx % 2 === 0 ? -28 : 28,
+              y: idx % 2 === 0 ? -24 : 24,
               ease: 'none',
+              force3D: true,
               scrollTrigger: {
                 trigger: sq.closest('section'),
                 start: 'top bottom',
                 end: 'bottom top',
-                scrub: 1.85,
+                scrub: 1.75,
               },
             });
           });
@@ -699,61 +878,61 @@ export function usePageScrollAnimations(
       }
 
       if (currentPage === 'contact') {
-        // Contact details rows individually scrubbed with scroll
         const detailRows = gsap.utils.toArray<HTMLElement>('[data-gsap="contact-detail"]');
         detailRows.forEach((row) => {
           gsap.fromTo(
             row,
-            { x: -34, opacity: 0 },
+            { x: -24, opacity: 0 },
             {
               x: 0,
               opacity: 1,
               ease: 'power2.out',
+              force3D: true,
               scrollTrigger: {
                 trigger: row,
                 start: 'top 96%',
-                end: 'top 66%',
-                scrub: 1.35,
+                end: 'top 72%',
+                scrub: 1.4,
               },
             }
           );
         });
 
-        // Contact Form Fields individually scrubbed with scroll
         const formFields = gsap.utils.toArray<HTMLElement>('[data-gsap="form-field"]');
         formFields.forEach((field) => {
           gsap.fromTo(
             field,
-            { y: 34, opacity: 0 },
+            { y: 24, opacity: 0 },
             {
               y: 0,
               opacity: 1,
               ease: 'power2.out',
+              force3D: true,
               scrollTrigger: {
                 trigger: field,
                 start: 'top 97%',
-                end: 'top 70%',
-                scrub: 1.35,
+                end: 'top 74%',
+                scrub: 1.4,
               },
             }
           );
         });
 
-        // Diagonal neon-lime workshop accent border scrubbed with scroll
         const workshopLine = root.querySelector<HTMLElement>('[data-gsap="workshop-lime-line"]');
         if (workshopLine) {
           gsap.fromTo(
             workshopLine,
-            { opacity: 0, yPercent: -26 },
+            { opacity: 0, yPercent: -22 },
             {
               opacity: 1,
               yPercent: 0,
               ease: 'power2.out',
+              force3D: true,
               scrollTrigger: {
                 trigger: '#drop-message',
                 start: 'top 92%',
                 end: 'top 46%',
-                scrub: 1.5,
+                scrub: 1.55,
               },
             }
           );
@@ -762,7 +941,6 @@ export function usePageScrollAnimations(
 
       // =====================================================================
       // 6. SHARED FOOTER SCROLL-SCRUBBED STAGGER + SILHOUETTE
-      //    Scrubs cleanly to 100% visibility right at page bottom, reverses up
       // =====================================================================
       const footerEl = root.querySelector<HTMLElement>('footer');
       if (footerEl) {
@@ -774,15 +952,15 @@ export function usePageScrollAnimations(
             trigger: footerEl,
             start: 'top 99%',
             end: 'bottom 100%',
-            scrub: 1.25,
+            scrub: 1.4,
           },
         });
 
         if (footerCols.length) {
           footerTl.fromTo(
             footerCols,
-            { y: 36, opacity: 0 },
-            { y: 0, opacity: 1, stagger: 0.14, ease: 'power2.out', duration: 0.7 },
+            { y: 26, opacity: 0 },
+            { y: 0, opacity: 1, stagger: 0.12, ease: 'power2.out', duration: 0.7, force3D: true },
             0
           );
         }
@@ -790,8 +968,8 @@ export function usePageScrollAnimations(
         if (footerCar) {
           footerTl.fromTo(
             footerCar,
-            { xPercent: 16, opacity: 0 },
-            { xPercent: 0, opacity: 1, ease: 'power2.out', duration: 0.9 },
+            { xPercent: 14, opacity: 0 },
+            { xPercent: 0, opacity: 1, ease: 'power2.out', duration: 0.9, force3D: true },
             0.08
           );
         }
@@ -801,6 +979,11 @@ export function usePageScrollAnimations(
     return () => {
       window.cancelAnimationFrame(rafId);
       window.clearTimeout(settleTimer);
+      if (imgRefreshTimer !== null) {
+        window.clearTimeout(imgRefreshTimer);
+      }
+      pendingImages.forEach((img) => img.removeEventListener('load', handleImageLoad));
+      videoObserver?.disconnect();
       ctx.revert();
     };
   }, [containerRef, currentPage, refreshKey]);

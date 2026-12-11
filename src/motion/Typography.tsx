@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useRef, useState, useEffect } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 
 export const AUTO_EASE = [0.22, 1, 0.36, 1] as const;
@@ -13,6 +13,7 @@ interface CharHeroRevealProps {
   className?: string;
   delay?: number;
   stagger?: number;
+  ready?: boolean;
 }
 
 /**
@@ -24,8 +25,10 @@ export function CharHeroReveal({
   className = '',
   delay = 0.22,
   stagger = 0.028,
+  ready = true,
 }: CharHeroRevealProps) {
   const prefersReduced = useReducedMotion();
+  const isShown = prefersReduced || ready;
   let runningCharIndex = 0;
 
   return (
@@ -50,12 +53,12 @@ export function CharHeroReveal({
                     className="inline-block overflow-hidden align-bottom"
                   >
                     <motion.span
-                      className="inline-block will-change-transform"
+                      className="inline-block"
                       initial={prefersReduced ? false : { y: '112%', opacity: 0.001 }}
-                      animate={{ y: '0%', opacity: 1 }}
+                      animate={isShown ? { y: '0%', opacity: 1 } : { y: '112%', opacity: 0.001 }}
                       transition={{
-                        duration: 1.05,
-                        delay: delay + currentIdx * (stagger * 1.2),
+                        duration: 1.0,
+                        delay: isShown ? delay + currentIdx * (stagger * 1.15) : 0,
                         ease: AUTO_EASE,
                       }}
                     >
@@ -68,12 +71,16 @@ export function CharHeroReveal({
               {line.accentDot && (
                 <span className="inline-block overflow-hidden align-bottom">
                   <motion.span
-                    className="inline-block text-[#9AD519] will-change-transform"
+                    className="inline-block text-[#9AD519]"
                     initial={prefersReduced ? false : { y: '112%', scale: 0.6, opacity: 0 }}
-                    animate={{ y: '0%', scale: 1, opacity: 1 }}
+                    animate={
+                      isShown
+                        ? { y: '0%', scale: 1, opacity: 1 }
+                        : { y: '112%', scale: 0.6, opacity: 0 }
+                    }
                     transition={{
-                      duration: 0.9,
-                      delay: delay + runningCharIndex * (stagger * 1.2) + 0.06,
+                      duration: 0.85,
+                      delay: isShown ? delay + runningCharIndex * (stagger * 1.15) + 0.06 : 0,
                       ease: AUTO_EASE,
                     }}
                   >
@@ -84,12 +91,16 @@ export function CharHeroReveal({
 
               {line.accentSquare && (
                 <motion.span
-                  className="w-3.5 h-3.5 bg-[#9AD519] inline-block ml-1.5 shrink-0 will-change-transform"
+                  className="w-3.5 h-3.5 bg-[#9AD519] inline-block ml-1.5 shrink-0"
                   initial={prefersReduced ? false : { scale: 0, rotate: -45, opacity: 0 }}
-                  animate={{ scale: 1, rotate: 0, opacity: 1 }}
+                  animate={
+                    isShown
+                      ? { scale: 1, rotate: 0, opacity: 1 }
+                      : { scale: 0, rotate: -45, opacity: 0 }
+                  }
                   transition={{
                     duration: 0.85,
-                    delay: delay + runningCharIndex * (stagger * 1.2) + 0.08,
+                    delay: isShown ? delay + runningCharIndex * (stagger * 1.15) + 0.08 : 0,
                     ease: AUTO_EASE,
                   }}
                 />
@@ -112,6 +123,7 @@ interface MaskedLineRevealProps {
   delay?: number;
   stagger?: number;
   immediate?: boolean;
+  ready?: boolean;
 }
 
 /**
@@ -124,8 +136,10 @@ export function MaskedLineReveal({
   delay = 0.2,
   stagger = 0.1,
   immediate = true,
+  ready = true,
 }: MaskedLineRevealProps) {
   const prefersReduced = useReducedMotion();
+  const isShown = prefersReduced || ready;
   const Tag = as;
 
   return (
@@ -133,14 +147,20 @@ export function MaskedLineReveal({
       {lines.map((line, idx) => (
         <span key={idx} className={`block overflow-hidden py-[0.03em] -my-[0.03em] ${line.className ?? ''}`}>
           <motion.span
-            className="block will-change-transform"
+            className="block"
             initial={prefersReduced ? false : { y: '108%', rotate: 1.2, opacity: 0.001 }}
-            animate={immediate ? { y: '0%', rotate: 0, opacity: 1 } : undefined}
+            animate={
+              immediate
+                ? isShown
+                  ? { y: '0%', rotate: 0, opacity: 1 }
+                  : { y: '108%', rotate: 1.2, opacity: 0.001 }
+                : undefined
+            }
             whileInView={!immediate ? { y: '0%', rotate: 0, opacity: 1 } : undefined}
             viewport={!immediate ? { once: false, amount: 0.25 } : undefined}
             transition={{
-              duration: 1.15,
-              delay: delay + idx * (stagger * 1.25),
+              duration: 1.05,
+              delay: immediate && !isShown ? 0 : delay + idx * (stagger * 1.2),
               ease: AUTO_EASE,
             }}
           >
@@ -158,6 +178,7 @@ interface WordStaggerRevealProps {
   delay?: number;
   stagger?: number;
   immediate?: boolean;
+  ready?: boolean;
 }
 
 /**
@@ -169,8 +190,10 @@ export function WordStaggerReveal({
   delay = 0.36,
   stagger = 0.032,
   immediate = true,
+  ready = true,
 }: WordStaggerRevealProps) {
   const prefersReduced = useReducedMotion();
+  const isShown = prefersReduced || ready;
   const words = text.split(' ');
 
   return (
@@ -178,14 +201,20 @@ export function WordStaggerReveal({
       {words.map((word, idx) => (
         <span key={`${word}-${idx}`} className="inline-block overflow-hidden align-bottom mr-[0.28em]">
           <motion.span
-            className="inline-block will-change-transform"
+            className="inline-block"
             initial={prefersReduced ? false : { y: '105%', opacity: 0 }}
-            animate={immediate ? { y: '0%', opacity: 1 } : undefined}
+            animate={
+              immediate
+                ? isShown
+                  ? { y: '0%', opacity: 1 }
+                  : { y: '105%', opacity: 0 }
+                : undefined
+            }
             whileInView={!immediate ? { y: '0%', opacity: 1 } : undefined}
             viewport={!immediate ? { once: false, amount: 0.25 } : undefined}
             transition={{
-              duration: 0.95,
-              delay: delay + idx * (stagger * 1.2),
+              duration: 0.9,
+              delay: immediate && !isShown ? 0 : delay + idx * (stagger * 1.15),
               ease: AUTO_EASE,
             }}
           >
@@ -206,7 +235,8 @@ interface CursorTiltCardProps {
 
 /**
  * Subtle cursor-reactive card tilt + sheen micro-interaction for service cards.
- * Uses GPU transforms only and preserves the signature tilted geometry.
+ * Keeps cards flat and clean on mobile (< 768px) to prevent clipped corners or overlap,
+ * and restores the signature tilted geometry on tablet/desktop.
  */
 export function CursorTiltCard({
   children,
@@ -216,10 +246,20 @@ export function CursorTiltCard({
 }: CursorTiltCardProps) {
   const prefersReduced = useReducedMotion();
   const cardRef = useRef<HTMLDivElement>(null);
+  const [isDesktop, setIsDesktop] = useState(false);
   const [tilt, setTilt] = useState({ rx: 0, ry: 0, hover: false, gx: 50, gy: 50 });
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mq = window.matchMedia('(min-width: 768px)');
+    const sync = () => setIsDesktop(mq.matches);
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
+
   const handleMove = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (prefersReduced || !cardRef.current) return;
+    if (prefersReduced || !isDesktop || !cardRef.current) return;
     const rect = cardRef.current.getBoundingClientRect();
     const x = (e.clientX - rect.left) / rect.width;
     const y = (e.clientY - rect.top) / rect.height;
@@ -236,6 +276,8 @@ export function CursorTiltCard({
     setTilt({ rx: 0, ry: 0, hover: false, gx: 50, gy: 50 });
   };
 
+  const restingRotate = isDesktop ? baseRotate : 0;
+
   return (
     <div
       ref={cardRef}
@@ -244,20 +286,21 @@ export function CursorTiltCard({
       onClick={onClick}
       className={className}
       style={{
-        transform: tilt.hover
-          ? `rotate(${baseRotate + 2}deg) translateY(-8px) perspective(700px) rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg)`
-          : `rotate(${baseRotate}deg)`,
+        transform:
+          tilt.hover && isDesktop
+            ? `rotate(${restingRotate + 2}deg) translateY(-8px) perspective(700px) rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg)`
+            : `rotate(${restingRotate}deg)`,
         transition: tilt.hover
           ? 'transform 140ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 220ms ease'
           : 'transform 380ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 280ms ease',
       }}
     >
       {children}
-      {/* Subtle neon-lime automotive light sheen responding to cursor */}
+      {/* Subtle neon-lime automotive light sheen responding to cursor on desktop */}
       <div
         className="pointer-events-none absolute inset-0 transition-opacity duration-300"
         style={{
-          opacity: tilt.hover ? 1 : 0,
+          opacity: tilt.hover && isDesktop ? 1 : 0,
           background: `radial-gradient(circle at ${tilt.gx}% ${tilt.gy}%, rgba(154, 213, 25, 0.16) 0%, rgba(255, 255, 255, 0.05) 35%, transparent 72%)`,
         }}
         aria-hidden="true"
